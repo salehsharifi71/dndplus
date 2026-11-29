@@ -9,14 +9,12 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
-import android.util.Log
 import androidx.core.content.ContextCompat
 import java.util.concurrent.Executors
 
 class CallReceiver : BroadcastReceiver() {
 
     companion object {
-        private const val TAG = "DndPlusCallReceiver"
         private val executor = Executors.newSingleThreadExecutor()
     }
 
@@ -31,18 +29,19 @@ class CallReceiver : BroadcastReceiver() {
 
         when (state) {
             TelephonyManager.EXTRA_STATE_RINGING -> {
-                if (!intent.hasExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)) {
-                    Log.d(TAG, "Ignored legacy PHONE_STATE broadcast without EXTRA_INCOMING_NUMBER")
+                val hasNumberExtra = intent.hasExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)
+                if (!hasNumberExtra) {
+                    CallLogStore.append(context, "RINGING [بدون شماره] رد شد (منتظر Broadcast دوم)")
                     return
                 }
 
-                if (!isMatchingSimSlot(context, intent, targetSlotIndex = 0)) {
-                    Log.d(TAG, "Call ignored: not on SIM 1")
+                val sim1Only = prefs.getBoolean(MainActivity.KEY_SIM1_ONLY, false)
+                if (sim1Only && !isMatchingSimSlot(context, intent, targetSlotIndex = 0)) {
+                    CallLogStore.append(context, "RINGING روی سیم‌کارت ۲ رد شد (فیلتر SIM 1)")
                     return
                 }
 
                 if (!CallStateTracker.tryStartRingingSession()) {
-                    Log.d(TAG, "Ignored duplicate RINGING broadcast within active session")
                     return
                 }
 
@@ -61,7 +60,7 @@ class CallReceiver : BroadcastReceiver() {
             TelephonyManager.EXTRA_STATE_OFFHOOK,
             TelephonyManager.EXTRA_STATE_IDLE -> {
                 CallStateTracker.resetSession()
-                AlertForegroundService.stop(context.applicationContext)
+                CallAlertService.stopAlert(context.applicationContext)
             }
         }
     }
@@ -69,7 +68,7 @@ class CallReceiver : BroadcastReceiver() {
     private fun handleIncomingCall(context: Context, incomingNumber: String?) {
         val isDndEnabled = DndUtils.isDndEnabled(context)
         if (!isDndEnabled) {
-            Log.d(TAG, "DND is OFF (Allow All). Normal ringer handles call.")
+            CallLogStore.append(context, "RINGING (${incomingNumber ?: "Private"}) -> DND غیرفعال بود")
             return
         }
 
@@ -81,13 +80,11 @@ class CallReceiver : BroadcastReceiver() {
         }
 
         if (isPrivateNumber || !isSavedContact) {
-            Log.i(
-                TAG,
-                "Triggering DND alert -> isPrivate=$isPrivateNumber, isSaved=$isSavedContact"
-            )
-            AlertForegroundService.start(context, incomingNumber ?: "Private Number")
+            val label = if (isPrivateNumber) "Private/Unknown" else incomingNumber.orEmpty()
+            CallLogStore.append(context, "TRIGGER -> $label (DND=true, Saved=false)")
+            CallAlertService.triggerAlert(context, incomingNumber ?: "شماره Private")
         } else {
-            Log.d(TAG, "Caller is a saved contact during DND. Keeping silent.")
+            CallLogStore.append(context, "SILENT -> $incomingNumber (در مخاطبین ذخیره شده)")
         }
     }
 

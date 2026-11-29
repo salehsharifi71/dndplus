@@ -21,18 +21,24 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val PREFS_NAME = "dnd_plus_prefs"
         const val KEY_ENABLED = "service_enabled"
+        const val KEY_SIM1_ONLY = "sim1_only"
         const val KEY_SOUND_URI = "custom_sound_uri"
     }
 
     private lateinit var tvStatus: TextView
     private lateinit var tvPermissions: TextView
     private lateinit var tvSoundPath: TextView
+    private lateinit var tvEventLog: TextView
     private lateinit var switchEnable: SwitchMaterial
+    private lateinit var switchSim1Only: SwitchMaterial
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
         updateStatusUi()
+        if (switchEnable.isChecked) {
+            CallAlertService.startMonitor(this)
+        }
     }
 
     private val pickAudioLauncher = registerForActivityResult(
@@ -62,17 +68,43 @@ class MainActivity : AppCompatActivity() {
         tvStatus = findViewById(R.id.tvStatus)
         tvPermissions = findViewById(R.id.tvPermissions)
         tvSoundPath = findViewById(R.id.tvSoundPath)
+        tvEventLog = findViewById(R.id.tvEventLog)
         switchEnable = findViewById(R.id.switchEnable)
+        switchSim1Only = findViewById(R.id.switchSim1Only)
 
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        switchEnable.isChecked = prefs.getBoolean(KEY_ENABLED, true)
+        val isEnabled = prefs.getBoolean(KEY_ENABLED, true)
+        switchEnable.isChecked = isEnabled
+        switchSim1Only.isChecked = prefs.getBoolean(KEY_SIM1_ONLY, false)
+
+        if (isEnabled) {
+            CallAlertService.startMonitor(this)
+        }
+
         switchEnable.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean(KEY_ENABLED, isChecked).apply()
+            if (isChecked) {
+                CallAlertService.startMonitor(this)
+            } else {
+                CallAlertService.stopMonitor(this)
+            }
             updateStatusUi()
+        }
+
+        switchSim1Only.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean(KEY_SIM1_ONLY, isChecked).apply()
         }
 
         findViewById<Button>(R.id.btnGrantPermissions).setOnClickListener {
             requestRequiredPermissions()
+        }
+
+        findViewById<Button>(R.id.btnOverlayPermission).setOnClickListener {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+            startActivity(intent)
         }
 
         findViewById<Button>(R.id.btnPickSound).setOnClickListener {
@@ -80,11 +112,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnTestAlert).setOnClickListener {
-            AlertForegroundService.start(this, "تست آلارم (ناشناس)")
+            CallAlertService.triggerAlert(this, "تست آلارم (ناشناس)")
         }
 
         findViewById<Button>(R.id.btnStopAlert).setOnClickListener {
-            AlertForegroundService.stop(this)
+            CallAlertService.stopAlert(this)
         }
 
         findViewById<Button>(R.id.btnMiuiBattery).setOnClickListener {
@@ -129,20 +161,28 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val enabled = prefs.getBoolean(KEY_ENABLED, true)
         val dndState = DndUtils.getDndLabel(this)
+        val canOverlay = Settings.canDrawOverlays(this)
+
         tvStatus.text = if (enabled) {
-            "سرویس فعال است • وضعیت فعلی DND: $dndState"
+            "سرویس پایش فعال است • DND: $dndState"
         } else {
-            "سرویس متوقف است • وضعیت فعلی DND: $dndState"
+            "سرویس متوقف است • DND: $dndState"
         }
 
         val missing = requiredPermissions().filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
-        tvPermissions.text = if (missing.isEmpty()) {
+        val permText = if (missing.isEmpty()) {
             "دسترسی‌های Phone، Call Log و Contacts کامل است."
         } else {
             "دسترسی‌های ناقص: ${missing.joinToString { it.substringAfterLast('.') }}"
         }
+        val overlayText = if (canOverlay) {
+            "نمایش روی برنامه‌های دیگر: فعال"
+        } else {
+            "نمایش روی برنامه‌های دیگر: غیرفعال (دکمه ۲ را بزنید)"
+        }
+        tvPermissions.text = "$permText\n$overlayText"
 
         val soundUri = prefs.getString(KEY_SOUND_URI, null)
         tvSoundPath.text = if (soundUri.isNullOrBlank()) {
@@ -150,5 +190,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             "صدای سفارشی انتخاب شده: $soundUri"
         }
+
+        tvEventLog.text = CallLogStore.readAll(this)
     }
 }

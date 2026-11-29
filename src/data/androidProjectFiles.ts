@@ -33,20 +33,19 @@ export function generateAndroidProjectFiles(config: ProjectConfig): AndroidProje
 
   const dndConditionCode =
     config.dndScope === 'not_allow_all'
-      ? `// معادل دقیق تنظیمات MacroDroid: Not in mode: Allow All
-        return filter != NotificationManager.INTERRUPTION_FILTER_ALL`
+      ? `// معادل دقیق تنظیمات MacroDroid: Not in mode: Allow All + پشتیبانی از MIUI zen_mode
+        val isStandardDnd = filter != NotificationManager.INTERRUPTION_FILTER_ALL
+        val isMiuiZen = try {
+            android.provider.Settings.Global.getInt(context.contentResolver, "zen_mode", 0) != 0
+        } catch (_: Exception) {
+            false
+        }
+        return isStandardDnd || isMiuiZen`
       : `// فقط در حالت Priority یا Alarms (در حالت سکوت کامل Total Silence زنگ نزند)
         return filter == NotificationManager.INTERRUPTION_FILTER_PRIORITY ||
             filter == NotificationManager.INTERRUPTION_FILTER_ALARMS`;
 
-  const simFilterBlock =
-    config.simFilter === 'sim1_only'
-      ? `        // فیلتر اختیاری سیم‌کارت ۱ (مشابه Sim card 1 در اسکرین‌شات MacroDroid)
-        if (!isMatchingSimSlot(context, intent, targetSlotIndex = 0)) {
-            Log.d(TAG, "Call ignored: not on SIM 1")
-            return
-        }`
-      : `        // همه سیم‌کارت‌ها فعال هستند (SIM 1 و SIM 2)`;
+  const simFilterDefault = config.simFilter === 'sim1_only' ? 'true' : 'false';
 
   const settingsGradle = `pluginManagement {
     repositories {
@@ -138,6 +137,9 @@ dependencies {
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
         android:allowBackup="true"
@@ -148,14 +150,21 @@ dependencies {
 
         <activity
             android:name=".MainActivity"
-            android:exported="true"
-            android:showWhenLocked="true"
-            android:turnScreenOn="true">
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- صفحه بیدارکننده روی صفحه قفل شیائومی و اندروید ۱۰ تا ۱۴ -->
+        <activity
+            android:name=".IncomingAlertActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
 
         <!-- دریافت رویداد PHONE_STATE برای پوشش کامل تماس‌های Private و ناشناس -->
         <receiver
@@ -167,9 +176,19 @@ dependencies {
             </intent-filter>
         </receiver>
 
-        <!-- سرویس Foreground برای پخش پیوسته صدا با AudioAttributes.USAGE_ALARM -->
+        <receiver
+            android:name=".BootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- سرویس Foreground پایدار برای دور زدن محدودیت اندروید ۱۲+ و پخش صدا با USAGE_ALARM -->
         <service
-            android:name=".AlertForegroundService"
+            android:name=".CallAlertService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
@@ -308,6 +327,7 @@ object ContactUtils {
   const callReceiverKt = `package ${config.packageName}
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -315,14 +335,12 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
-import android.util.Log
 import androidx.core.content.ContextCompat
 import java.util.concurrent.Executors
 
 class CallReceiver : BroadcastReceiver() {
 
     companion object {
-        private const val TAG = "DndPlusCallReceiver"
         private val executor = Executors.newSingleThreadExecutor()
     }
 
@@ -337,19 +355,19 @@ class CallReceiver : BroadcastReceiver() {
 
         when (state) {
             TelephonyManager.EXTRA_STATE_RINGING -> {
-                // فیلتر Broadcast تکراری فاقد EXTRA_INCOMING_NUMBER
-                // نکته: برای تماس Private کلید EXTRA_INCOMING_NUMBER در Intent وجود دارد (hasExtra = true)
-                // اما مقدار رشته‌ای آن null یا خالی است.
-                if (!intent.hasExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)) {
-                    Log.d(TAG, "Ignored legacy PHONE_STATE broadcast without EXTRA_INCOMING_NUMBER")
+                val hasNumberExtra = intent.hasExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)
+                if (!hasNumberExtra) {
+                    CallLogStore.append(context, "RINGING [بدون شماره] رد شد (منتظر Broadcast دوم)")
                     return
                 }
 
-${simFilterBlock}
+                val sim1Only = prefs.getBoolean(MainActivity.KEY_SIM1_ONLY, ${simFilterDefault})
+                if (sim1Only && !isMatchingSimSlot(context, intent, targetSlotIndex = 0)) {
+                    CallLogStore.append(context, "RINGING روی سیم‌کارت ۲ رد شد (فیلتر SIM 1)")
+                    return
+                }
 
-                // جلوگیری از اجرای دوباره در یک تماس واحد
                 if (!CallStateTracker.tryStartRingingSession()) {
-                    Log.d(TAG, "Ignored duplicate RINGING broadcast within active session")
                     return
                 }
 
@@ -367,9 +385,8 @@ ${simFilterBlock}
 
             TelephonyManager.EXTRA_STATE_OFFHOOK,
             TelephonyManager.EXTRA_STATE_IDLE -> {
-                // با پاسخ دادن یا قطع تماس، وضعیت ریست و آلارم بلافاصله متوقف می‌شود
                 CallStateTracker.resetSession()
-                AlertForegroundService.stop(context.applicationContext)
+                CallAlertService.stopAlert(context.applicationContext)
             }
         }
     }
@@ -377,7 +394,7 @@ ${simFilterBlock}
     private fun handleIncomingCall(context: Context, incomingNumber: String?) {
         val isDndEnabled = DndUtils.isDndEnabled(context)
         if (!isDndEnabled) {
-            Log.d(TAG, "DND is OFF (Allow All). Normal ringer handles call.")
+            CallLogStore.append(context, "RINGING (\${incomingNumber ?: "Private"}) -> DND غیرفعال بود")
             return
         }
 
@@ -388,28 +405,16 @@ ${simFilterBlock}
             ContactUtils.isSavedContact(context, incomingNumber)
         }
 
-        // منطق اصلی برنامه:
-        // if (isIncomingCall && isDndEnabled) {
-        //     if (isPrivateNumber || !isSavedContact) {
-        //         playAlarmSound()
-        //         wakeScreen()
-        //     }
-        // }
         if (isPrivateNumber || !isSavedContact) {
-            Log.i(
-                TAG,
-                "Triggering DND alert -> isPrivate=$isPrivateNumber, isSaved=$isSavedContact"
-            )
-            AlertForegroundService.start(context, incomingNumber ?: "Private Number")
+            val label = if (isPrivateNumber) "Private/Unknown" else incomingNumber.orEmpty()
+            CallLogStore.append(context, "TRIGGER -> $label (DND=true, Saved=false)")
+            CallAlertService.triggerAlert(context, incomingNumber ?: "شماره Private")
         } else {
-            Log.d(TAG, "Caller is a saved contact during DND. Keeping silent.")
+            CallLogStore.append(context, "SILENT -> $incomingNumber (در مخاطبین ذخیره شده)")
         }
     }
 
-    /**
-     * بررسی سیم‌کارت ورودی (در دستگاه‌های دو سیم‌کارت شیائومی / Poco X3)
-     * اگر رام گوشی اطلاعات اسلات را در Intent قرار ندهد، برای از دست نرفتن تماس مقدار true برمی‌گرداند.
-     */
+    @SuppressLint("MissingPermission")
     @Suppress("SameParameterValue", "DEPRECATION")
     private fun isMatchingSimSlot(
         context: Context,
@@ -454,7 +459,7 @@ ${simFilterBlock}
 }
 `;
 
-  const alertServiceKt = `package ${config.packageName}
+  const callAlertServiceKt = `package ${config.packageName}
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -463,8 +468,11 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.Uri
@@ -473,78 +481,135 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.telephony.TelephonyManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 
-class AlertForegroundService : Service() {
+class CallAlertService : Service() {
 
     private var mediaPlayer: MediaPlayer? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var dynamicReceiver: CallReceiver? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    private val autoStopRunnable = Runnable {
-        stopSelf()
+    private val autoStopAlertRunnable = Runnable {
+        stopActiveAlertOnly()
     }
 
     companion object {
-        private const val CHANNEL_ID = "dnd_plus_call_alert_channel"
-        private const val NOTIFICATION_ID = 7071
+        private const val MONITOR_CHANNEL_ID = "dnd_plus_monitor_channel"
+        private const val ALERT_CHANNEL_ID = "dnd_plus_alert_channel"
+        private const val MONITOR_NOTIFICATION_ID = 7070
+        private const val ALERT_NOTIFICATION_ID = 7071
+
+        private const val ACTION_MONITOR = "${config.packageName}.ACTION_MONITOR"
+        private const val ACTION_TRIGGER_ALERT = "${config.packageName}.ACTION_TRIGGER_ALERT"
+        private const val ACTION_STOP_ALERT = "${config.packageName}.ACTION_STOP_ALERT"
         private const val EXTRA_CALLER = "extra_caller"
-        private const val ACTION_STOP = "${config.packageName}.ACTION_STOP_ALERT"
+
         private const val WAKE_DURATION_MS = ${config.wakeDurationSeconds * 1000}L
         private const val MAX_ALARM_DURATION_MS = 45_000L
 
-        fun start(context: Context, callerDisplay: String) {
-            val intent = Intent(context, AlertForegroundService::class.java).apply {
-                putExtra(EXTRA_CALLER, callerDisplay)
+        fun startMonitor(context: Context) {
+            val intent = Intent(context, CallAlertService::class.java).apply {
+                action = ACTION_MONITOR
             }
-            ContextCompat.startForegroundService(context, intent)
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (e: Exception) {
+                CallLogStore.append(context, "startMonitor failed: \${e.javaClass.simpleName}")
+            }
         }
 
-        fun stop(context: Context) {
-            context.stopService(Intent(context, AlertForegroundService::class.java))
+        fun stopMonitor(context: Context) {
+            context.stopService(Intent(context, CallAlertService::class.java))
+        }
+
+        fun triggerAlert(context: Context, callerDisplay: String) {
+            val intent = Intent(context, CallAlertService::class.java).apply {
+                action = ACTION_TRIGGER_ALERT
+                putExtra(EXTRA_CALLER, callerDisplay)
+            }
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (e: Exception) {
+                CallLogStore.append(context, "triggerAlert FGS error: \${e.javaClass.simpleName}")
+            }
+        }
+
+        fun stopAlert(context: Context) {
+            val intent = Intent(context, CallAlertService::class.java).apply {
+                action = ACTION_STOP_ALERT
+            }
+            try {
+                context.startService(intent)
+            } catch (_: Exception) {
+            }
         }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        createChannels()
+        registerDynamicCallReceiver()
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopSelf()
-            return START_NOT_STICKY
+        ensureForeground()
+
+        when (intent?.action) {
+            ACTION_TRIGGER_ALERT -> {
+                val caller = intent.getStringExtra(EXTRA_CALLER) ?: "شماره ناشناس"
+                wakeScreenAndShowUi(caller)
+                playAlarmSound()
+                mainHandler.removeCallbacks(autoStopAlertRunnable)
+                mainHandler.postDelayed(autoStopAlertRunnable, MAX_ALARM_DURATION_MS)
+            }
+
+            ACTION_STOP_ALERT -> {
+                stopActiveAlertOnly()
+            }
         }
 
-        val caller = intent?.getStringExtra(EXTRA_CALLER) ?: "شماره ناشناس"
-        createNotificationChannel()
-        val notification = buildNotification(caller)
+        return START_STICKY
+    }
 
+    private fun ensureForeground() {
+        val notification = buildMonitorNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
-                NOTIFICATION_ID,
+                MONITOR_NOTIFICATION_ID,
                 notification,
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
             )
         } else {
-            startForeground(NOTIFICATION_ID, notification)
+            startForeground(MONITOR_NOTIFICATION_ID, notification)
         }
-
-        wakeScreen()
-        playAlarmSound()
-
-        mainHandler.removeCallbacks(autoStopRunnable)
-        mainHandler.postDelayed(autoStopRunnable, MAX_ALARM_DURATION_MS)
-
-        return START_NOT_STICKY
     }
 
-    /**
-     * روشن کردن صفحه نمایش با PowerManager.WakeLock
-     */
+    private fun registerDynamicCallReceiver() {
+        if (dynamicReceiver != null) return
+        val receiver = CallReceiver()
+        val filter = IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED).apply {
+            priority = IntentFilter.SYSTEM_HIGH_PRIORITY
+        }
+        ContextCompat.registerReceiver(
+            this,
+            receiver,
+            filter,
+            ContextCompat.RECEIVER_EXPORTED
+        )
+        dynamicReceiver = receiver
+    }
+
     @Suppress("DEPRECATION")
-    private fun wakeScreen() {
+    private fun wakeScreenAndShowUi(caller: String) {
         releaseWakeLock()
         val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-        val flags = PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
+        val flags = PowerManager.FULL_WAKE_LOCK or
             PowerManager.ACQUIRE_CAUSES_WAKEUP or
             PowerManager.ON_AFTER_RELEASE
 
@@ -552,25 +617,80 @@ class AlertForegroundService : Service() {
             setReferenceCounted(false)
             acquire(WAKE_DURATION_MS)
         }
+
+        val fullScreenIntent = Intent(this, IncomingAlertActivity::class.java).apply {
+            putExtra(IncomingAlertActivity.EXTRA_CALLER_TEXT, caller)
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP
+            )
+        }
+        val fullScreenPendingIntent = PendingIntent.getActivity(
+            this,
+            101,
+            fullScreenIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val stopIntent = Intent(this, CallAlertService::class.java).apply {
+            action = ACTION_STOP_ALERT
+        }
+        val stopPendingIntent = PendingIntent.getService(
+            this,
+            102,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val alertNotification = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.sym_call_incoming)
+            .setContentTitle("تماس ناشناس در حالت سکوت")
+            .setContentText("تماس از: $caller")
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setFullScreenIntent(fullScreenPendingIntent, true)
+            .addAction(android.R.drawable.ic_media_pause, "قطع آلارم", stopPendingIntent)
+            .setAutoCancel(true)
+            .build()
+
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.notify(ALERT_NOTIFICATION_ID, alertNotification)
+
+        try {
+            startActivity(fullScreenIntent)
+        } catch (e: Exception) {
+            CallLogStore.append(this, "startActivity note: \${e.javaClass.simpleName}")
+        }
     }
 
-    /**
-     * پخش صدای دلخواه با AudioAttributes.USAGE_ALARM تا در حالت Do Not Disturb قطع نشود.
-     * اولویت پخش:
-     * ۱) فایل صوتی انتخاب‌شده توسط کاربر در MainActivity
-     * ۲) فایل res/raw/${sanitizedSound}.mp3 (در صورت وجود در پروژه)
-     * ۳) صدای پیش‌فرض آلارم سیستم اندروید (برای اجرا بدون نیاز به فایل اضافی)
-     */
     private fun playAlarmSound() {
         stopMediaPlayer()
 
-        val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-        val customUriString = prefs.getString(MainActivity.KEY_SOUND_URI, null)
-
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val alarmAttributes = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ALARM)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(alarmAttributes)
+                .build()
+            audioManager.requestAudioFocus(req)
+            audioFocusRequest = req
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.requestAudioFocus(
+                null,
+                AudioManager.STREAM_ALARM,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+            )
+        }
+
+        val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+        val customUriString = prefs.getString(MainActivity.KEY_SOUND_URI, null)
 
         val player = MediaPlayer()
         try {
@@ -593,12 +713,23 @@ class AlertForegroundService : Service() {
             }
 
             player.isLooping = true
+            player.setVolume(1.0f, 1.0f)
             player.prepare()
             player.start()
             mediaPlayer = player
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            CallLogStore.append(this, "MediaPlayer error: \${e.message}")
             player.release()
         }
+    }
+
+    private fun stopActiveAlertOnly() {
+        mainHandler.removeCallbacks(autoStopAlertRunnable)
+        stopMediaPlayer()
+        releaseWakeLock()
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.cancel(ALERT_NOTIFICATION_ID)
+        sendBroadcast(Intent(IncomingAlertActivity.ACTION_CLOSE_ALERT_UI).setPackage(packageName))
     }
 
     private fun stopMediaPlayer() {
@@ -611,6 +742,12 @@ class AlertForegroundService : Service() {
             }
         }
         mediaPlayer = null
+
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+            audioFocusRequest = null
+        }
     }
 
     private fun releaseWakeLock() {
@@ -623,48 +760,190 @@ class AlertForegroundService : Service() {
         wakeLock = null
     }
 
-    private fun createNotificationChannel() {
+    private fun createChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "هشدار تماس ناشناس در DND",
+            val nm = getSystemService(NotificationManager::class.java)
+
+            val monitorChannel = NotificationChannel(
+                MONITOR_CHANNEL_ID,
+                "سرویس پایش تماس DND Plus",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "پایش فعال تماس‌های ناشناس در حالت سکوت"
+                setShowBadge(false)
+            }
+            nm.createNotificationChannel(monitorChannel)
+
+            val alertChannel = NotificationChannel(
+                ALERT_CHANNEL_ID,
+                "هشدار فوری تماس ناشناس",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "پخش صدا و روشن کردن صفحه برای تماس‌های غیرمخاطب و Private"
+                description = "روشن کردن صفحه هنگام تماس ناشناس در DND"
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 setSound(null, null)
             }
-            val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(channel)
+            nm.createNotificationChannel(alertChannel)
         }
     }
 
-    private fun buildNotification(caller: String): Notification {
-        val stopIntent = Intent(this, AlertForegroundService::class.java).apply {
-            action = ACTION_STOP
-        }
-        val stopPendingIntent = PendingIntent.getService(
+    private fun buildMonitorNotification(): Notification {
+        val openIntent = Intent(this, MainActivity::class.java)
+        val openPending = PendingIntent.getActivity(
             this,
-            0,
-            stopIntent,
+            100,
+            openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        return NotificationCompat.Builder(this, MONITOR_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.sym_call_incoming)
-            .setContentTitle("تماس ناشناس در حالت سکوت")
-            .setContentText("تماس از: $caller")
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setContentTitle("DND Plus فعال است")
+            .setContentText("در انتظار تماس ناشناس یا Private در حالت DND")
             .setOngoing(true)
-            .addAction(android.R.drawable.ic_media_pause, "قطع آلارم", stopPendingIntent)
+            .setSilent(true)
+            .setContentIntent(openPending)
             .build()
     }
 
     override fun onDestroy() {
-        mainHandler.removeCallbacks(autoStopRunnable)
-        stopMediaPlayer()
-        releaseWakeLock()
+        stopActiveAlertOnly()
+        dynamicReceiver?.let {
+            try {
+                unregisterReceiver(it)
+            } catch (_: Exception) {
+            }
+        }
+        dynamicReceiver = null
         super.onDestroy()
+    }
+}
+`;
+
+  const incomingAlertActivityKt = `package ${config.packageName}
+
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+
+class IncomingAlertActivity : AppCompatActivity() {
+
+    companion object {
+        const val EXTRA_CALLER_TEXT = "extra_caller_text"
+        const val ACTION_CLOSE_ALERT_UI = "${config.packageName}.CLOSE_ALERT_UI"
+    }
+
+    private val closeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            finish()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+            val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+            km.requestDismissKeyguard(this, null)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                    WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+            )
+        }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        setContentView(R.layout.activity_incoming_alert)
+
+        val caller = intent.getStringExtra(EXTRA_CALLER_TEXT) ?: "شماره ناشناس"
+        findViewById<TextView>(R.id.tvAlertCaller).text = caller
+
+        findViewById<Button>(R.id.btnDismissAlert).setOnClickListener {
+            CallAlertService.stopAlert(this)
+            finish()
+        }
+
+        val filter = IntentFilter(ACTION_CLOSE_ALERT_UI)
+        ContextCompat.registerReceiver(
+            this,
+            closeReceiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val caller = intent.getStringExtra(EXTRA_CALLER_TEXT) ?: "شماره ناشناس"
+        findViewById<TextView>(R.id.tvAlertCaller).text = caller
+    }
+
+    override fun onDestroy() {
+        try {
+            unregisterReceiver(closeReceiver)
+        } catch (_: Exception) {
+        }
+        super.onDestroy()
+    }
+}
+`;
+
+  const bootReceiverKt = `package ${config.packageName}
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(MainActivity.KEY_ENABLED, true)) {
+            CallAlertService.startMonitor(context.applicationContext)
+        }
+    }
+}
+`;
+
+  const callLogStoreKt = `package ${config.packageName}
+
+import android.content.Context
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+object CallLogStore {
+    private const val PREFS_LOG = "dnd_plus_logs"
+    private const val KEY_LINES = "event_lines"
+    private const val MAX_LINES = 15
+
+    fun append(context: Context, message: String) {
+        val time = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        val entry = "[$time] $message"
+        val prefs = context.getSharedPreferences(PREFS_LOG, Context.MODE_PRIVATE)
+        val existing = prefs.getString(KEY_LINES, "") ?: ""
+        val lines = existing.split("\\n").filter { it.isNotBlank() }.toMutableList()
+        lines.add(0, entry)
+        val trimmed = lines.take(MAX_LINES).joinToString("\\n")
+        prefs.edit().putString(KEY_LINES, trimmed).apply()
+    }
+
+    fun readAll(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS_LOG, Context.MODE_PRIVATE)
+        val text = prefs.getString(KEY_LINES, "") ?: ""
+        return text.ifBlank { "هنوز رویداد تماسی ثبت نشده است." }
     }
 }
 `;
@@ -692,18 +971,24 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val PREFS_NAME = "dnd_plus_prefs"
         const val KEY_ENABLED = "service_enabled"
+        const val KEY_SIM1_ONLY = "sim1_only"
         const val KEY_SOUND_URI = "custom_sound_uri"
     }
 
     private lateinit var tvStatus: TextView
     private lateinit var tvPermissions: TextView
     private lateinit var tvSoundPath: TextView
+    private lateinit var tvEventLog: TextView
     private lateinit var switchEnable: SwitchMaterial
+    private lateinit var switchSim1Only: SwitchMaterial
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
         updateStatusUi()
+        if (switchEnable.isChecked) {
+            CallAlertService.startMonitor(this)
+        }
     }
 
     private val pickAudioLauncher = registerForActivityResult(
@@ -733,17 +1018,43 @@ class MainActivity : AppCompatActivity() {
         tvStatus = findViewById(R.id.tvStatus)
         tvPermissions = findViewById(R.id.tvPermissions)
         tvSoundPath = findViewById(R.id.tvSoundPath)
+        tvEventLog = findViewById(R.id.tvEventLog)
         switchEnable = findViewById(R.id.switchEnable)
+        switchSim1Only = findViewById(R.id.switchSim1Only)
 
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        switchEnable.isChecked = prefs.getBoolean(KEY_ENABLED, true)
+        val isEnabled = prefs.getBoolean(KEY_ENABLED, true)
+        switchEnable.isChecked = isEnabled
+        switchSim1Only.isChecked = prefs.getBoolean(KEY_SIM1_ONLY, ${simFilterDefault})
+
+        if (isEnabled) {
+            CallAlertService.startMonitor(this)
+        }
+
         switchEnable.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean(KEY_ENABLED, isChecked).apply()
+            if (isChecked) {
+                CallAlertService.startMonitor(this)
+            } else {
+                CallAlertService.stopMonitor(this)
+            }
             updateStatusUi()
+        }
+
+        switchSim1Only.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean(KEY_SIM1_ONLY, isChecked).apply()
         }
 
         findViewById<Button>(R.id.btnGrantPermissions).setOnClickListener {
             requestRequiredPermissions()
+        }
+
+        findViewById<Button>(R.id.btnOverlayPermission).setOnClickListener {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+            startActivity(intent)
         }
 
         findViewById<Button>(R.id.btnPickSound).setOnClickListener {
@@ -751,11 +1062,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnTestAlert).setOnClickListener {
-            AlertForegroundService.start(this, "تست آلارم (ناشناس)")
+            CallAlertService.triggerAlert(this, "تست آلارم (ناشناس)")
         }
 
         findViewById<Button>(R.id.btnStopAlert).setOnClickListener {
-            AlertForegroundService.stop(this)
+            CallAlertService.stopAlert(this)
         }
 
         findViewById<Button>(R.id.btnMiuiBattery).setOnClickListener {
@@ -800,20 +1111,28 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val enabled = prefs.getBoolean(KEY_ENABLED, true)
         val dndState = DndUtils.getDndLabel(this)
+        val canOverlay = Settings.canDrawOverlays(this)
+
         tvStatus.text = if (enabled) {
-            "سرویس فعال است • وضعیت فعلی DND: $dndState"
+            "سرویس پایش فعال است • DND: $dndState"
         } else {
-            "سرویس متوقف است • وضعیت فعلی DND: $dndState"
+            "سرویس متوقف است • DND: $dndState"
         }
 
         val missing = requiredPermissions().filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
-        tvPermissions.text = if (missing.isEmpty()) {
+        val permText = if (missing.isEmpty()) {
             "دسترسی‌های Phone، Call Log و Contacts کامل است."
         } else {
             "دسترسی‌های ناقص: \${missing.joinToString { it.substringAfterLast('.') }}"
         }
+        val overlayText = if (canOverlay) {
+            "نمایش روی برنامه‌های دیگر: فعال"
+        } else {
+            "نمایش روی برنامه‌های دیگر: غیرفعال (دکمه ۲ را بزنید)"
+        }
+        tvPermissions.text = "$permText\\n$overlayText"
 
         val soundUri = prefs.getString(KEY_SOUND_URI, null)
         tvSoundPath.text = if (soundUri.isNullOrBlank()) {
@@ -821,6 +1140,8 @@ class MainActivity : AppCompatActivity() {
         } else {
             "صدای سفارشی انتخاب شده: $soundUri"
         }
+
+        tvEventLog.text = CallLogStore.readAll(this)
     }
 }
 `;
@@ -857,15 +1178,23 @@ class MainActivity : AppCompatActivity() {
             android:id="@+id/switchEnable"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="فعال بودن فیلتر تماس ناشناس در حالت DND"
+            android:layout_marginTop="14dp"
+            android:text="فعال بودن سرویس پایش تماس در پس‌زمینه"
             android:textSize="15sp" />
+
+        <com.google.android.material.switchmaterial.SwitchMaterial
+            android:id="@+id/switchSim1Only"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="فقط سیم‌کارت ۱ (در صورت خاموش بودن: هر دو سیم‌کارت)"
+            android:textSize="14sp" />
 
         <TextView
             android:id="@+id/tvPermissions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="14dp"
             android:textColor="#475569"
             android:textSize="13sp" />
 
@@ -874,13 +1203,29 @@ class MainActivity : AppCompatActivity() {
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="اعطای دسترسی Phone، Call Log و Contacts" />
+            android:text="۱. اعطای دسترسی Phone، Call Log، Contacts و اعلان" />
+
+        <Button
+            android:id="@+id/btnOverlayPermission"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="۲. اجازه نمایش روی برنامه‌های دیگر (ضروری برای Poco X3)" />
+
+        <Button
+            android:id="@+id/btnMiuiBattery"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="۳. تنظیمات Autostart، باتری و صفحه قفل شیائومی" />
 
         <TextView
             android:id="@+id/tvSoundPath"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="18dp"
             android:textColor="#475569"
             android:textSize="13sp" />
 
@@ -892,18 +1237,10 @@ class MainActivity : AppCompatActivity() {
             android:layout_marginTop="8dp"
             android:text="انتخاب فایل صوتی دلخواه (مثل Fairyland)" />
 
-        <Button
-            android:id="@+id/btnMiuiBattery"
-            style="@style/Widget.Material3.Button.OutlinedButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="تنظیمات برنامه و باتری (Poco X3 / MIUI)" />
-
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="16dp"
             android:orientation="horizontal">
 
             <Button
@@ -912,7 +1249,7 @@ class MainActivity : AppCompatActivity() {
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="8dp"
                 android:layout_weight="1"
-                android:text="تست آلارم" />
+                android:text="تست آلارم و روشن شدن صفحه" />
 
             <Button
                 android:id="@+id/btnStopAlert"
@@ -923,8 +1260,70 @@ class MainActivity : AppCompatActivity() {
                 android:text="توقف تست" />
         </LinearLayout>
 
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="22dp"
+            android:text="گزارش آخرین تماس‌های بررسی‌شده (برای عیب‌یابی):"
+            android:textColor="#0F172A"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvEventLog"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="#0F172A"
+            android:fontFamily="monospace"
+            android:padding="12dp"
+            android:text="هنوز رویدادی ثبت نشده است."
+            android:textColor="#E2E8F0"
+            android:textDirection="ltr"
+            android:textSize="11sp" />
+
     </LinearLayout>
 </ScrollView>
+`;
+
+  const activityIncomingAlertXml = `<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0F172A"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:padding="28dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="تماس ورودی در حالت سکوت (DND)"
+        android:textColor="#94A3B8"
+        android:textSize="14sp" />
+
+    <TextView
+        android:id="@+id/tvAlertCaller"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:gravity="center"
+        android:text="شماره ناشناس"
+        android:textColor="#FFFFFF"
+        android:textSize="26sp"
+        android:textStyle="bold" />
+
+    <Button
+        android:id="@+id/btnDismissAlert"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_marginTop="36dp"
+        android:backgroundTint="#DC2626"
+        android:text="قطع صدای آلارم"
+        android:textColor="#FFFFFF"
+        android:textSize="16sp" />
+
+</LinearLayout>
 `;
 
   const stringsXml = `<?xml version="1.0" encoding="utf-8"?>
@@ -939,10 +1338,9 @@ class MainActivity : AppCompatActivity() {
 
 ## منطق پیاده‌سازی‌شده
 - استفاده از \`BroadcastReceiver\` روی رویداد \`android.intent.action.PHONE_STATE\` به جای \`CallScreeningService\` تا تماس‌های **Private / Hidden** و شماره‌های ناشناس بدون استثنا دریافت شوند.
-- حذف رویداد تکراری \`PHONE_STATE\` با بررسی \`intent.hasExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)\` و کلاس \`CallStateTracker\`.
-- بررسی وضعیت DND از طریق \`NotificationManager.currentInterruptionFilter\`.
-- بررسی ذخیره‌بودن شماره در مخاطبین از طریق \`ContactsContract.PhoneLookup\`.
-- پخش صدا با \`MediaPlayer\` روی کانال \`AudioAttributes.USAGE_ALARM\` (تا در حالت DND قطع نشود) و روشن کردن صفحه با \`PowerManager.WakeLock\`.
+- اجرای سرویس پایش دائمی \`CallAlertService\` برای دور زدن محدودیت‌های پس‌زمینه اندروید ۱۲ تا ۱۴ و MIUI.
+- بررسی وضعیت DND از طریق \`NotificationManager.currentInterruptionFilter\` و \`zen_mode\` شیائومی.
+- پخش صدا با \`MediaPlayer\` روی کانال \`AudioAttributes.USAGE_ALARM\` و روشن کردن صفحه قفل با \`PowerManager.WakeLock\` + \`FullScreenIntent\`.
 
 ## اضافه کردن صدای دلخواه (اختیاری)
 فایل صوتی خود (مثلاً \`${sanitizedSound}.mp3\`) را در مسیر زیر قرار دهید، یا مستقیماً از دکمه داخل برنامه انتخاب کنید:
@@ -951,7 +1349,8 @@ class MainActivity : AppCompatActivity() {
 ## تنظیمات ضروری روی Poco X3 (MIUI / HyperOS)
 1. فعال کردن **شروع خودکار (Autostart)** در App info.
 2. قرار دادن **Battery saver** روی **No restrictions (بدون محدودیت)**.
-3. اعطای هر سه دسترسی **Phone**، **Call logs** و **Contacts** هنگام اولین اجرا.
+3. فعال کردن دسترسی **Display over other apps** و **Show on Lock screen**.
+4. اعطای هر سه دسترسی **Phone**، **Call logs** و **Contacts** هنگام اولین اجرا.
 
 ## روش ساخت فایل APK (بدون نیاز به نصب Android Studio یا با آن)
 1. **با Android Studio**: پروژه استخراج‌شده را در Android Studio باز کنید و از منوی بالا گزینه \`Build → Build Bundle(s) / APK(s) → Build APK(s)\` را بزنید.
@@ -1001,18 +1400,28 @@ jobs:
       language: 'kotlin',
       apiTag: 'BroadcastReceiver · TelephonyManager',
       summaryFa:
-        'دریافت رویداد PHONE_STATE، فیلتر کردن Broadcast تکراری فاقد EXTRA_INCOMING_NUMBER، اعمال فیلتر سیم‌کارت و تصمیم‌گیری بر اساس DND و مخاطبین.',
+        'دریافت رویداد PHONE_STATE، فیلتر Broadcast تکراری فاقد EXTRA_INCOMING_NUMBER، ثبت گزارش عیب‌یابی و اجرای آلارم در صورت ناشناس بودن تماس در DND.',
       content: callReceiverKt,
     },
     {
       id: 'alert_service',
-      path: `app/src/main/java/${pkgPath}/AlertForegroundService.kt`,
-      name: 'AlertForegroundService.kt',
+      path: `app/src/main/java/${pkgPath}/CallAlertService.kt`,
+      name: 'CallAlertService.kt',
       language: 'kotlin',
-      apiTag: 'MediaPlayer · PowerManager',
+      apiTag: 'MediaPlayer · PowerManager · FullScreenIntent',
       summaryFa:
-        'پخش پیوسته صدای آلارم با AudioAttributes.USAGE_ALARM (تا در سکوت DND قطع نشود) و روشن کردن صفحه با WakeLock در Foreground Service.',
-      content: alertServiceKt,
+        'سرویس Foreground پایدار برای دور زدن محدودیت پس‌زمینه اندروید ۱۲+، پخش صدا با USAGE_ALARM و بیدارسازی قطعی صفحه قفل Poco X3.',
+      content: callAlertServiceKt,
+    },
+    {
+      id: 'incoming_alert_activity',
+      path: `app/src/main/java/${pkgPath}/IncomingAlertActivity.kt`,
+      name: 'IncomingAlertActivity.kt',
+      language: 'kotlin',
+      apiTag: 'LockScreen Wake UI',
+      summaryFa:
+        'صفحه بیدارکننده فوری با setShowWhenLocked و setTurnScreenOn برای روشن شدن قطعی صفحه قفل شیائومی.',
+      content: incomingAlertActivityKt,
     },
     {
       id: 'call_tracker',
@@ -1039,19 +1448,38 @@ jobs:
       path: `app/src/main/java/${pkgPath}/DndUtils.kt`,
       name: 'DndUtils.kt',
       language: 'kotlin',
-      apiTag: 'NotificationManager',
+      apiTag: 'NotificationManager · MIUI zen_mode',
       summaryFa:
-        'بررسی دقیق وضعیت Do Not Disturb گوشی با NotificationManager.currentInterruptionFilter (معادل Not in mode: Allow All).',
+        'بررسی دقیق وضعیت Do Not Disturb گوشی از طریق NotificationManager و همچنین کلید zen_mode مخصوص گوشی‌های شیائومی.',
       content: dndUtilsKt,
+    },
+    {
+      id: 'call_log_store',
+      path: `app/src/main/java/${pkgPath}/CallLogStore.kt`,
+      name: 'CallLogStore.kt',
+      language: 'kotlin',
+      apiTag: 'Diagnostics Log',
+      summaryFa:
+        'ثبت گزارش ۱۵ رویداد آخر تماس در صفحه اصلی برنامه برای مشاهده فوری علت رد شدن یا اجرای آلارم.',
+      content: callLogStoreKt,
+    },
+    {
+      id: 'boot_receiver',
+      path: `app/src/main/java/${pkgPath}/BootReceiver.kt`,
+      name: 'BootReceiver.kt',
+      language: 'kotlin',
+      apiTag: 'Auto Restart',
+      summaryFa: 'شروع مجدد خودکار سرویس پایش پس از روشن شدن گوشی.',
+      content: bootReceiverKt,
     },
     {
       id: 'main_activity',
       path: `app/src/main/java/${pkgPath}/MainActivity.kt`,
       name: 'MainActivity.kt',
       language: 'kotlin',
-      apiTag: 'Permissions · Audio Picker',
+      apiTag: 'Permissions · Audio Picker · Event Log',
       summaryFa:
-        'رابط کاربری ساده برای گرفتن دسترسی‌های Phone / Call Log / Contacts، انتخاب فایل صوتی دلخواه (مثل Fairyland) و تست فوری آلارم.',
+        'رابط کاربری با دسترسی‌های Phone / Call Log / Contacts / Overlay، کلید انتخاب سیم‌کارت، انتخاب صدای دلخواه و نمایش زنده لاگ تماس.',
       content: mainActivityKt,
     },
     {
@@ -1061,7 +1489,7 @@ jobs:
       language: 'xml',
       apiTag: 'Permissions · Receiver · Service',
       summaryFa:
-        'ثبت دسترسی‌های READ_PHONE_STATE، READ_CALL_LOG، READ_CONTACTS، WAKE_LOCK و FOREGROUND_SERVICE_MEDIA_PLAYBACK.',
+        'ثبت دسترسی‌های تماس، USE_FULL_SCREEN_INTENT، SYSTEM_ALERT_WINDOW، BootReceiver و CallAlertService.',
       content: manifestXml,
     },
     {
@@ -1070,8 +1498,17 @@ jobs:
       name: 'activity_main.xml',
       language: 'xml',
       apiTag: 'UI Layout',
-      summaryFa: 'لایه XML صفحه اصلی برای کنترل وضعیت سرویس و انتخاب زنگ.',
+      summaryFa: 'لایه XML صفحه اصلی با کلید سیم‌کارت، دسترسی شیائومی و کادر گزارش زنده تماس.',
       content: activityMainXml,
+    },
+    {
+      id: 'activity_incoming_alert_xml',
+      path: 'app/src/main/res/layout/activity_incoming_alert.xml',
+      name: 'activity_incoming_alert.xml',
+      language: 'xml',
+      apiTag: 'Alert Layout',
+      summaryFa: 'لایه تمام‌صفحه بیدارکننده روی صفحه قفل با دکمه قطع آلارم.',
+      content: activityIncomingAlertXml,
     },
     {
       id: 'strings_xml',

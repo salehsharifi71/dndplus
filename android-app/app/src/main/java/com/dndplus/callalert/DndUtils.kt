@@ -2,6 +2,7 @@ package com.dndplus.callalert
 
 import android.app.NotificationManager
 import android.content.Context
+import android.provider.Settings
 
 object DndUtils {
 
@@ -9,18 +10,36 @@ object DndUtils {
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val filter = notificationManager.currentInterruptionFilter
-        return filter != NotificationManager.INTERRUPTION_FILTER_ALL
+        val isStandardDnd = filter != NotificationManager.INTERRUPTION_FILTER_ALL
+
+        val isMiuiZen = try {
+            Settings.Global.getInt(context.contentResolver, "zen_mode", 0) != 0
+        } catch (_: Exception) {
+            false
+        }
+
+        return isStandardDnd || isMiuiZen
     }
 
     fun getDndLabel(context: Context): String {
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        return when (notificationManager.currentInterruptionFilter) {
-            NotificationManager.INTERRUPTION_FILTER_ALL -> "Allow All (عادی)"
-            NotificationManager.INTERRUPTION_FILTER_PRIORITY -> "Priority Only (DND فعال)"
-            NotificationManager.INTERRUPTION_FILTER_ALARMS -> "Alarms Only (DND فعال)"
-            NotificationManager.INTERRUPTION_FILTER_NONE -> "Total Silence (سکوت کامل)"
+        val zenMode = try {
+            Settings.Global.getInt(context.contentResolver, "zen_mode", 0)
+        } catch (_: Exception) {
+            0
+        }
+        val filterLabel = when (notificationManager.currentInterruptionFilter) {
+            NotificationManager.INTERRUPTION_FILTER_ALL -> "Allow All"
+            NotificationManager.INTERRUPTION_FILTER_PRIORITY -> "Priority Only (DND)"
+            NotificationManager.INTERRUPTION_FILTER_ALARMS -> "Alarms Only (DND)"
+            NotificationManager.INTERRUPTION_FILTER_NONE -> "Total Silence (DND)"
             else -> "Unknown"
+        }
+        return if (zenMode != 0 && notificationManager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL) {
+            "MIUI DND فعال (zen=$zenMode)"
+        } else {
+            filterLabel
         }
     }
 }

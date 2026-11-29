@@ -1,0 +1,360 @@
+package com.dndplus.callalert
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import android.telephony.TelephonyManager
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+
+class CallAlertService : Service() {
+
+    private var mediaPlayer: MediaPlayer? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var dynamicReceiver: CallReceiver? = null
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val autoStopAlertRunnable = Runnable {
+        stopActiveAlertOnly()
+    }
+
+    companion object {
+        private const val MONITOR_CHANNEL_ID = "dnd_plus_monitor_channel"
+        private const val ALERT_CHANNEL_ID = "dnd_plus_alert_channel"
+        private const val MONITOR_NOTIFICATION_ID = 7070
+        private const val ALERT_NOTIFICATION_ID = 7071
+
+        private const val ACTION_MONITOR = "com.dndplus.callalert.ACTION_MONITOR"
+        private const val ACTION_TRIGGER_ALERT = "com.dndplus.callalert.ACTION_TRIGGER_ALERT"
+        private const val ACTION_STOP_ALERT = "com.dndplus.callalert.ACTION_STOP_ALERT"
+        private const val EXTRA_CALLER = "extra_caller"
+
+        private const val WAKE_DURATION_MS = 15_000L
+        private const val MAX_ALARM_DURATION_MS = 45_000L
+
+        fun startMonitor(context: Context) {
+            val intent = Intent(context, CallAlertService::class.java).apply {
+                action = ACTION_MONITOR
+            }
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (e: Exception) {
+                CallLogStore.append(context, "startMonitor failed: ${e.javaClass.simpleName}")
+            }
+        }
+
+        fun stopMonitor(context: Context) {
+            context.stopService(Intent(context, CallAlertService::class.java))
+        }
+
+        fun triggerAlert(context: Context, callerDisplay: String) {
+            val intent = Intent(context, CallAlertService::class.java).apply {
+                action = ACTION_TRIGGER_ALERT
+                putExtra(EXTRA_CALLER, callerDisplay)
+            }
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (e: Exception) {
+                CallLogStore.append(context, "triggerAlert FGS error: ${e.javaClass.simpleName}")
+            }
+        }
+
+        fun stopAlert(context: Context) {
+            val intent = Intent(context, CallAlertService::class.java).apply {
+                action = ACTION_STOP_ALERT
+            }
+            try {
+                context.startService(intent)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannels()
+        registerDynamicCallReceiver()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        ensureForeground()
+
+        when (intent?.action) {
+            ACTION_TRIGGER_ALERT -> {
+                val caller = intent.getStringExtra(EXTRA_CALLER) ?: "شماره ناشناس"
+                wakeScreenAndShowUi(caller)
+                playAlarmSound()
+                mainHandler.removeCallbacks(autoStopAlertRunnable)
+                mainHandler.postDelayed(autoStopAlertRunnable, MAX_ALARM_DURATION_MS)
+            }
+
+            ACTION_STOP_ALERT -> {
+                stopActiveAlertOnly()
+            }
+        }
+
+        return START_STICKY
+    }
+
+    private fun ensureForeground() {
+        val notification = buildMonitorNotification()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                MONITOR_NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            )
+        } else {
+            startForeground(MONITOR_NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun registerDynamicCallReceiver() {
+        if (dynamicReceiver != null) return
+        val receiver = CallReceiver()
+        val filter = IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED).apply {
+            priority = IntentFilter.SYSTEM_HIGH_PRIORITY
+        }
+        ContextCompat.registerReceiver(
+            this,
+            receiver,
+            filter,
+            ContextCompat.RECEIVER_EXPORTED
+        )
+        dynamicReceiver = receiver
+    }
+
+    @Suppress("DEPRECATION")
+    private fun wakeScreenAndShowUi(caller: String) {
+        releaseWakeLock()
+        val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+        val flags = PowerManager.FULL_WAKE_LOCK or
+            PowerManager.ACQUIRE_CAUSES_WAKEUP or
+            PowerManager.ON_AFTER_RELEASE
+
+        wakeLock = powerManager.newWakeLock(flags, "DndPlus:CallWakeLock").apply {
+            setReferenceCounted(false)
+            acquire(WAKE_DURATION_MS)
+        }
+
+        // نمایش اعلان تمام‌صفحه برای روشن کردن قطعی صفحه در MIUI و اندروید ۱۰ تا ۱۴
+        val fullScreenIntent = Intent(this, IncomingAlertActivity::class.java).apply {
+            putExtra(IncomingAlertActivity.EXTRA_CALLER_TEXT, caller)
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP
+            )
+        }
+        val fullScreenPendingIntent = PendingIntent.getActivity(
+            this,
+            101,
+            fullScreenIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val stopIntent = Intent(this, CallAlertService::class.java).apply {
+            action = ACTION_STOP_ALERT
+        }
+        val stopPendingIntent = PendingIntent.getService(
+            this,
+            102,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val alertNotification = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.sym_call_incoming)
+            .setContentTitle("تماس ناشناس در حالت سکوت")
+            .setContentText("تماس از: $caller")
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setFullScreenIntent(fullScreenPendingIntent, true)
+            .addAction(android.R.drawable.ic_media_pause, "قطع آلارم", stopPendingIntent)
+            .setAutoCancel(true)
+            .build()
+
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.notify(ALERT_NOTIFICATION_ID, alertNotification)
+
+        try {
+            startActivity(fullScreenIntent)
+        } catch (e: Exception) {
+            CallLogStore.append(this, "startActivity note: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private fun playAlarmSound() {
+        stopMediaPlayer()
+
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val alarmAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(alarmAttributes)
+                .build()
+            audioManager.requestAudioFocus(req)
+            audioFocusRequest = req
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.requestAudioFocus(
+                null,
+                AudioManager.STREAM_ALARM,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+            )
+        }
+
+        val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+        val customUriString = prefs.getString(MainActivity.KEY_SOUND_URI, null)
+
+        val player = MediaPlayer()
+        try {
+            player.setAudioAttributes(alarmAttributes)
+
+            val rawResId = resources.getIdentifier("fairyland", "raw", packageName)
+            when {
+                !customUriString.isNullOrBlank() -> {
+                    player.setDataSource(this, Uri.parse(customUriString))
+                }
+                rawResId != 0 -> {
+                    val rawUri = Uri.parse("android.resource://$packageName/$rawResId")
+                    player.setDataSource(this, rawUri)
+                }
+                else -> {
+                    val fallbackUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                    player.setDataSource(this, fallbackUri)
+                }
+            }
+
+            player.isLooping = true
+            player.setVolume(1.0f, 1.0f)
+            player.prepare()
+            player.start()
+            mediaPlayer = player
+        } catch (e: Exception) {
+            CallLogStore.append(this, "MediaPlayer error: ${e.message}")
+            player.release()
+        }
+    }
+
+    private fun stopActiveAlertOnly() {
+        mainHandler.removeCallbacks(autoStopAlertRunnable)
+        stopMediaPlayer()
+        releaseWakeLock()
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.cancel(ALERT_NOTIFICATION_ID)
+        sendBroadcast(Intent(IncomingAlertActivity.ACTION_CLOSE_ALERT_UI).setPackage(packageName))
+    }
+
+    private fun stopMediaPlayer() {
+        mediaPlayer?.let { mp ->
+            try {
+                if (mp.isPlaying) mp.stop()
+            } catch (_: Exception) {
+            } finally {
+                mp.release()
+            }
+        }
+        mediaPlayer = null
+
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+            audioFocusRequest = null
+        }
+    }
+
+    private fun releaseWakeLock() {
+        wakeLock?.let { wl ->
+            try {
+                if (wl.isHeld) wl.release()
+            } catch (_: Exception) {
+            }
+        }
+        wakeLock = null
+    }
+
+    private fun createChannels() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(NotificationManager::class.java)
+
+            val monitorChannel = NotificationChannel(
+                MONITOR_CHANNEL_ID,
+                "سرویس پایش تماس DND Plus",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "پایش فعال تماس‌های ناشناس در حالت سکوت"
+                setShowBadge(false)
+            }
+            nm.createNotificationChannel(monitorChannel)
+
+            val alertChannel = NotificationChannel(
+                ALERT_CHANNEL_ID,
+                "هشدار فوری تماس ناشناس",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "روشن کردن صفحه هنگام تماس ناشناس در DND"
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setSound(null, null)
+            }
+            nm.createNotificationChannel(alertChannel)
+        }
+    }
+
+    private fun buildMonitorNotification(): Notification {
+        val openIntent = Intent(this, MainActivity::class.java)
+        val openPending = PendingIntent.getActivity(
+            this,
+            100,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        return NotificationCompat.Builder(this, MONITOR_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.sym_call_incoming)
+            .setContentTitle("DND Plus فعال است")
+            .setContentText("در انتظار تماس ناشناس یا Private در حالت DND")
+            .setOngoing(true)
+            .setSilent(true)
+            .setContentIntent(openPending)
+            .build()
+    }
+
+    override fun onDestroy() {
+        stopActiveAlertOnly()
+        dynamicReceiver?.let {
+            try {
+                unregisterReceiver(it)
+            } catch (_: Exception) {
+            }
+        }
+        dynamicReceiver = null
+        super.onDestroy()
+    }
+}

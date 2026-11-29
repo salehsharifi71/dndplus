@@ -30,15 +30,23 @@
             android:id="@+id/switchEnable"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="فعال بودن فیلتر تماس ناشناس در حالت DND"
+            android:layout_marginTop="14dp"
+            android:text="فعال بودن سرویس پایش تماس در پس‌زمینه"
             android:textSize="15sp" />
+
+        <com.google.android.material.switchmaterial.SwitchMaterial
+            android:id="@+id/switchSim1Only"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="فقط سیم‌کارت ۱ (در صورت خاموش بودن: هر دو سیم‌کارت)"
+            android:textSize="14sp" />
 
         <TextView
             android:id="@+id/tvPermissions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="14dp"
             android:textColor="#475569"
             android:textSize="13sp" />
 
@@ -47,13 +55,29 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="اعطای دسترسی Phone، Call Log و Contacts" />
+            android:text="۱. اعطای دسترسی Phone، Call Log، Contacts و اعلان" />
+
+        <Button
+            android:id="@+id/btnOverlayPermission"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="۲. اجازه نمایش روی برنامه‌های دیگر (ضروری برای Poco X3)" />
+
+        <Button
+            android:id="@+id/btnMiuiBattery"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="۳. تنظیمات Autostart، باتری و صفحه قفل شیائومی" />
 
         <TextView
             android:id="@+id/tvSoundPath"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="18dp"
             android:textColor="#475569"
             android:textSize="13sp" />
 
@@ -65,18 +89,10 @@
             android:layout_marginTop="8dp"
             android:text="انتخاب فایل صوتی دلخواه (مثل Fairyland)" />
 
-        <Button
-            android:id="@+id/btnMiuiBattery"
-            style="@style/Widget.Material3.Button.OutlinedButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="تنظیمات برنامه و باتری (Poco X3 / MIUI)" />
-
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
+            android:layout_marginTop="16dp"
             android:orientation="horizontal">
 
             <Button
@@ -85,7 +101,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="8dp"
                 android:layout_weight="1"
-                android:text="تست آلارم" />
+                android:text="تست آلارم و روشن شدن صفحه" />
 
             <Button
                 android:id="@+id/btnStopAlert"
@@ -95,6 +111,28 @@
                 android:layout_weight="1"
                 android:text="توقف تست" />
         </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="22dp"
+            android:text="گزارش آخرین تماس‌های بررسی‌شده (برای عیب‌یابی):"
+            android:textColor="#0F172A"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvEventLog"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="#0F172A"
+            android:fontFamily="monospace"
+            android:padding="12dp"
+            android:text="هنوز رویدادی ثبت نشده است."
+            android:textColor="#E2E8F0"
+            android:textDirection="ltr"
+            android:textSize="11sp" />
 
     </LinearLayout>
 </ScrollView>
