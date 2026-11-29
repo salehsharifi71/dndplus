@@ -1,0 +1,6 @@
+{
+  "name": "DND Plus — Android Call Alert Builder",
+  "description": "ساخت برنامه اندروید جایگزین MacroDroid برای پخش آلارم و روشن شدن صفحه هنگام تماس‌های ناشناس و Private در حالت Do Not Disturb (ویژه Poco X3 و اندروید)",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
