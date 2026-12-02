@@ -22,7 +22,7 @@ class CallReceiver : BroadcastReceiver() {
         if (intent.action != TelephonyManager.ACTION_PHONE_STATE_CHANGED) return
 
         val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-        val isServiceEnabled = prefs.getBoolean(MainActivity.KEY_ENABLED, true)
+        val isServiceEnabled = prefs.getBoolean(MainActivity.KEY_ENABLED, false)
         if (!isServiceEnabled) return
 
         val state = intent.getStringExtra(TelephonyManager.EXTRA_STATE) ?: return

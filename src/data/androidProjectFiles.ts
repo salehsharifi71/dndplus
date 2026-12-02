@@ -193,6 +193,18 @@ dependencies {
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <!-- کاشی نوار بالای گوشی (Quick Settings Tile) برای فعال‌سازی تک‌کلیکی هنگام خواب -->
+        <service
+            android:name=".DndPlusTileService"
+            android:exported="true"
+            android:icon="@android:drawable/sym_call_incoming"
+            android:label="DND Plus"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
     </application>
 </manifest>
 `;
@@ -238,11 +250,12 @@ object CallStateTracker {
 
 import android.app.NotificationManager
 import android.content.Context
+import android.provider.Settings
 
 object DndUtils {
 
     /**
-     * بررسی فعال بودن حالت Do Not Disturb با استفاده از NotificationManager
+     * بررسی فعال بودن حالت Do Not Disturb با استفاده از NotificationManager و zen_mode شیائومی
      */
     fun isDndEnabled(context: Context): Boolean {
         val notificationManager =
@@ -251,15 +264,47 @@ object DndUtils {
         ${dndConditionCode}
     }
 
+    fun hasDndPolicyAccess(context: Context): Boolean {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        return nm.isNotificationPolicyAccessGranted
+    }
+
+    fun setSystemDnd(context: Context, enableDnd: Boolean): Boolean {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!nm.isNotificationPolicyAccessGranted) return false
+        return try {
+            nm.setInterruptionFilter(
+                if (enableDnd) {
+                    NotificationManager.INTERRUPTION_FILTER_PRIORITY
+                } else {
+                    NotificationManager.INTERRUPTION_FILTER_ALL
+                }
+            )
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun getDndLabel(context: Context): String {
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        return when (notificationManager.currentInterruptionFilter) {
-            NotificationManager.INTERRUPTION_FILTER_ALL -> "Allow All (عادی)"
-            NotificationManager.INTERRUPTION_FILTER_PRIORITY -> "Priority Only (DND فعال)"
-            NotificationManager.INTERRUPTION_FILTER_ALARMS -> "Alarms Only (DND فعال)"
-            NotificationManager.INTERRUPTION_FILTER_NONE -> "Total Silence (سکوت کامل)"
+        val zenMode = try {
+            Settings.Global.getInt(context.contentResolver, "zen_mode", 0)
+        } catch (_: Exception) {
+            0
+        }
+        val filterLabel = when (notificationManager.currentInterruptionFilter) {
+            NotificationManager.INTERRUPTION_FILTER_ALL -> "Allow All"
+            NotificationManager.INTERRUPTION_FILTER_PRIORITY -> "Priority Only (DND)"
+            NotificationManager.INTERRUPTION_FILTER_ALARMS -> "Alarms Only (DND)"
+            NotificationManager.INTERRUPTION_FILTER_NONE -> "Total Silence (DND)"
             else -> "Unknown"
+        }
+        return if (zenMode != 0 && notificationManager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL) {
+            "MIUI DND فعال (zen=$zenMode)"
+        } else {
+            filterLabel
         }
     }
 }
@@ -348,7 +393,7 @@ class CallReceiver : BroadcastReceiver() {
         if (intent.action != TelephonyManager.ACTION_PHONE_STATE_CHANGED) return
 
         val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-        val isServiceEnabled = prefs.getBoolean(MainActivity.KEY_ENABLED, true)
+        val isServiceEnabled = prefs.getBoolean(MainActivity.KEY_ENABLED, false)
         if (!isServiceEnabled) return
 
         val state = intent.getStringExtra(TelephonyManager.EXTRA_STATE) ?: return
@@ -498,7 +543,8 @@ class CallAlertService : Service() {
     }
 
     companion object {
-        private const val MONITOR_CHANNEL_ID = "dnd_plus_monitor_channel"
+        private const val OLD_MONITOR_CHANNEL_ID = "dnd_plus_monitor_channel"
+        private const val MONITOR_CHANNEL_ID = "dnd_plus_monitor_min_v2"
         private const val ALERT_CHANNEL_ID = "dnd_plus_alert_channel"
         private const val MONITOR_NOTIFICATION_ID = 7070
         private const val ALERT_NOTIFICATION_ID = 7071
@@ -645,13 +691,13 @@ class CallAlertService : Service() {
 
         val alertNotification = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.sym_call_incoming)
-            .setContentTitle("تماس ناشناس در حالت سکوت")
-            .setContentText("تماس از: $caller")
+            .setContentTitle("تماس ناشناس")
+            .setContentText(caller)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setFullScreenIntent(fullScreenPendingIntent, true)
-            .addAction(android.R.drawable.ic_media_pause, "قطع آلارم", stopPendingIntent)
+            .addAction(android.R.drawable.ic_media_pause, "قطع", stopPendingIntent)
             .setAutoCancel(true)
             .build()
 
@@ -763,23 +809,27 @@ class CallAlertService : Service() {
     private fun createChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(NotificationManager::class.java)
+            nm.deleteNotificationChannel(OLD_MONITOR_CHANNEL_ID)
 
             val monitorChannel = NotificationChannel(
                 MONITOR_CHANNEL_ID,
-                "سرویس پایش تماس DND Plus",
-                NotificationManager.IMPORTANCE_LOW
+                "DND Plus",
+                NotificationManager.IMPORTANCE_MIN
             ).apply {
-                description = "پایش فعال تماس‌های ناشناس در حالت سکوت"
+                description = "پایش تماس در پس‌زمینه"
                 setShowBadge(false)
+                enableLights(false)
+                enableVibration(false)
+                setSound(null, null)
             }
             nm.createNotificationChannel(monitorChannel)
 
             val alertChannel = NotificationChannel(
                 ALERT_CHANNEL_ID,
-                "هشدار فوری تماس ناشناس",
+                "هشدار تماس ناشناس",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "روشن کردن صفحه هنگام تماس ناشناس در DND"
+                description = "نمایش فوری روی صفحه قفل"
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 setSound(null, null)
             }
@@ -798,8 +848,10 @@ class CallAlertService : Service() {
 
         return NotificationCompat.Builder(this, MONITOR_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.sym_call_incoming)
-            .setContentTitle("DND Plus فعال است")
-            .setContentText("در انتظار تماس ناشناس یا Private در حالت DND")
+            .setContentTitle("DND Plus")
+            .setContentText("فعال")
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setShowWhen(false)
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(openPending)
@@ -901,6 +953,72 @@ class IncomingAlertActivity : AppCompatActivity() {
 }
 `;
 
+  const dndPlusTileServiceKt = `package ${config.packageName}
+
+import android.content.ComponentName
+import android.content.Context
+import android.os.Build
+import android.service.quicksettings.Tile
+import android.service.quicksettings.TileService
+
+class DndPlusTileService : TileService() {
+
+    companion object {
+        fun requestSync(context: Context) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                try {
+                    requestListeningState(
+                        context,
+                        ComponentName(context, DndPlusTileService::class.java)
+                    )
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    override fun onStartListening() {
+        super.onStartListening()
+        refreshTileState()
+    }
+
+    override fun onClick() {
+        super.onClick()
+        val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+        val currentlyEnabled = prefs.getBoolean(MainActivity.KEY_ENABLED, false)
+        val nextEnabled = !currentlyEnabled
+
+        prefs.edit().putBoolean(MainActivity.KEY_ENABLED, nextEnabled).apply()
+
+        if (nextEnabled) {
+            CallAlertService.startMonitor(applicationContext)
+        } else {
+            CallAlertService.stopMonitor(applicationContext)
+        }
+
+        val syncSystemDnd = prefs.getBoolean(MainActivity.KEY_SYNC_SYSTEM_DND, true)
+        if (syncSystemDnd) {
+            DndUtils.setSystemDnd(applicationContext, enableDnd = nextEnabled)
+        }
+
+        refreshTileState()
+    }
+
+    private fun refreshTileState() {
+        val tile = qsTile ?: return
+        val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+        val isEnabled = prefs.getBoolean(MainActivity.KEY_ENABLED, false)
+
+        tile.state = if (isEnabled) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.label = "DND Plus"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            tile.subtitle = if (isEnabled) "حالت خواب فعال" else "خاموش"
+        }
+        tile.updateTile()
+    }
+}
+`;
+
   const bootReceiverKt = `package ${config.packageName}
 
 import android.content.BroadcastReceiver
@@ -910,7 +1028,7 @@ import android.content.Intent
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(MainActivity.KEY_ENABLED, true)) {
+        if (prefs.getBoolean(MainActivity.KEY_ENABLED, false)) {
             CallAlertService.startMonitor(context.applicationContext)
         }
     }
@@ -943,7 +1061,14 @@ object CallLogStore {
     fun readAll(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS_LOG, Context.MODE_PRIVATE)
         val text = prefs.getString(KEY_LINES, "") ?: ""
-        return text.ifBlank { "هنوز رویداد تماسی ثبت نشده است." }
+        return text.ifBlank { "هنوز تماسی ثبت نشده است." }
+    }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS_LOG, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_LINES)
+            .apply()
     }
 }
 `;
@@ -951,17 +1076,24 @@ object CallLogStore {
   const mainActivityKt = `package ${config.packageName}
 
 import android.Manifest
+import android.app.StatusBarManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.google.android.material.switchmaterial.SwitchMaterial
@@ -971,15 +1103,25 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val PREFS_NAME = "dnd_plus_prefs"
         const val KEY_ENABLED = "service_enabled"
+        const val KEY_SYNC_SYSTEM_DND = "sync_system_dnd"
         const val KEY_SIM1_ONLY = "sim1_only"
         const val KEY_SOUND_URI = "custom_sound_uri"
+        const val KEY_SOUND_NAME = "custom_sound_name"
     }
 
-    private lateinit var tvStatus: TextView
-    private lateinit var tvPermissions: TextView
+    private lateinit var tvDndBadge: TextView
+    private lateinit var tvServiceTitle: TextView
+    private lateinit var tvServiceSub: TextView
     private lateinit var tvSoundPath: TextView
+    private lateinit var tvPermRuntimeStatus: TextView
+    private lateinit var badgeRuntimePerms: TextView
+    private lateinit var tvPermDndPolicyStatus: TextView
+    private lateinit var badgeDndPolicyPerm: TextView
+    private lateinit var tvPermOverlayStatus: TextView
+    private lateinit var badgeOverlayPerm: TextView
     private lateinit var tvEventLog: TextView
     private lateinit var switchEnable: SwitchMaterial
+    private lateinit var switchSyncDnd: SwitchMaterial
     private lateinit var switchSim1Only: SwitchMaterial
 
     private val permissionLauncher = registerForActivityResult(
@@ -1002,11 +1144,13 @@ class MainActivity : AppCompatActivity() {
                 )
             } catch (_: SecurityException) {
             }
+            val displayName = resolveFileName(uri) ?: "فایل صوتی انتخاب‌شده"
             getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putString(KEY_SOUND_URI, uri.toString())
+                .putString(KEY_SOUND_NAME, displayName)
                 .apply()
-            Toast.makeText(this, "صدای آلارم دلخواه ذخیره شد", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "صدای آلارم ذخیره شد", Toast.LENGTH_SHORT).show()
             updateStatusUi()
         }
     }
@@ -1015,20 +1159,31 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        tvStatus = findViewById(R.id.tvStatus)
-        tvPermissions = findViewById(R.id.tvPermissions)
+        tvDndBadge = findViewById(R.id.tvDndBadge)
+        tvServiceTitle = findViewById(R.id.tvServiceTitle)
+        tvServiceSub = findViewById(R.id.tvServiceSub)
         tvSoundPath = findViewById(R.id.tvSoundPath)
+        tvPermRuntimeStatus = findViewById(R.id.tvPermRuntimeStatus)
+        badgeRuntimePerms = findViewById(R.id.badgeRuntimePerms)
+        tvPermDndPolicyStatus = findViewById(R.id.tvPermDndPolicyStatus)
+        badgeDndPolicyPerm = findViewById(R.id.badgeDndPolicyPerm)
+        tvPermOverlayStatus = findViewById(R.id.tvPermOverlayStatus)
+        badgeOverlayPerm = findViewById(R.id.badgeOverlayPerm)
         tvEventLog = findViewById(R.id.tvEventLog)
         switchEnable = findViewById(R.id.switchEnable)
+        switchSyncDnd = findViewById(R.id.switchSyncDnd)
         switchSim1Only = findViewById(R.id.switchSim1Only)
 
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val isEnabled = prefs.getBoolean(KEY_ENABLED, true)
+        val isEnabled = prefs.getBoolean(KEY_ENABLED, false)
         switchEnable.isChecked = isEnabled
+        switchSyncDnd.isChecked = prefs.getBoolean(KEY_SYNC_SYSTEM_DND, true)
         switchSim1Only.isChecked = prefs.getBoolean(KEY_SIM1_ONLY, ${simFilterDefault})
 
         if (isEnabled) {
             CallAlertService.startMonitor(this)
+        } else {
+            CallAlertService.stopMonitor(this)
         }
 
         switchEnable.setOnCheckedChangeListener { _, isChecked ->
@@ -1038,18 +1193,65 @@ class MainActivity : AppCompatActivity() {
             } else {
                 CallAlertService.stopMonitor(this)
             }
+            if (switchSyncDnd.isChecked) {
+                val ok = DndUtils.setSystemDnd(this, enableDnd = isChecked)
+                if (!ok && isChecked) {
+                    Toast.makeText(
+                        this,
+                        "برای تغییر خودکار DND، مجوز تغییر DND را از پایین صفحه تایید کنید",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+            DndPlusTileService.requestSync(this)
             updateStatusUi()
+        }
+
+        switchSyncDnd.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean(KEY_SYNC_SYSTEM_DND, isChecked).apply()
+            if (isChecked && !DndUtils.hasDndPolicyAccess(this)) {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+            }
         }
 
         switchSim1Only.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean(KEY_SIM1_ONLY, isChecked).apply()
         }
 
-        findViewById<Button>(R.id.btnGrantPermissions).setOnClickListener {
+        findViewById<Button>(R.id.btnAddQuickTile).setOnClickListener {
+            promptAddQuickTile()
+        }
+
+        findViewById<Button>(R.id.btnPickSound).setOnClickListener {
+            pickAudioLauncher.launch(arrayOf("audio/*"))
+        }
+
+        findViewById<Button>(R.id.btnResetSound).setOnClickListener {
+            prefs.edit()
+                .remove(KEY_SOUND_URI)
+                .remove(KEY_SOUND_NAME)
+                .apply()
+            Toast.makeText(this, "صدای پیش‌فرض بازیابی شد", Toast.LENGTH_SHORT).show()
+            updateStatusUi()
+        }
+
+        findViewById<Button>(R.id.btnTestAlert).setOnClickListener {
+            CallAlertService.triggerAlert(this, "تست آلارم")
+        }
+
+        findViewById<Button>(R.id.btnStopAlert).setOnClickListener {
+            CallAlertService.stopAlert(this)
+        }
+
+        findViewById<LinearLayout>(R.id.rowRuntimePerms).setOnClickListener {
             requestRequiredPermissions()
         }
 
-        findViewById<Button>(R.id.btnOverlayPermission).setOnClickListener {
+        findViewById<LinearLayout>(R.id.rowDndPolicyPerm).setOnClickListener {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        }
+
+        findViewById<LinearLayout>(R.id.rowOverlayPerm).setOnClickListener {
             val intent = Intent(
                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                 Uri.parse("package:$packageName")
@@ -1057,23 +1259,16 @@ class MainActivity : AppCompatActivity() {
             startActivity(intent)
         }
 
-        findViewById<Button>(R.id.btnPickSound).setOnClickListener {
-            pickAudioLauncher.launch(arrayOf("audio/*"))
-        }
-
-        findViewById<Button>(R.id.btnTestAlert).setOnClickListener {
-            CallAlertService.triggerAlert(this, "تست آلارم (ناشناس)")
-        }
-
-        findViewById<Button>(R.id.btnStopAlert).setOnClickListener {
-            CallAlertService.stopAlert(this)
-        }
-
-        findViewById<Button>(R.id.btnMiuiBattery).setOnClickListener {
+        findViewById<LinearLayout>(R.id.rowMiuiSettings).setOnClickListener {
             val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                 data = Uri.fromParts("package", packageName, null)
             }
             startActivity(intent)
+        }
+
+        findViewById<TextView>(R.id.btnClearLog).setOnClickListener {
+            CallLogStore.clear(this)
+            updateStatusUi()
         }
 
         updateStatusUi()
@@ -1081,7 +1276,65 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val enabled = prefs.getBoolean(KEY_ENABLED, false)
+        if (switchEnable.isChecked != enabled) {
+            switchEnable.isChecked = enabled
+        }
         updateStatusUi()
+    }
+
+    private fun promptAddQuickTile() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val statusBarManager = getSystemService(StatusBarManager::class.java)
+            if (statusBarManager != null) {
+                statusBarManager.requestAddTileService(
+                    ComponentName(this, DndPlusTileService::class.java),
+                    "DND Plus",
+                    Icon.createWithResource(this, android.R.drawable.sym_call_incoming),
+                    mainExecutor
+                ) { resultCode ->
+                    val msg = when (resultCode) {
+                        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
+                            "دکمه DND Plus به نوار بالا اضافه شد"
+                        StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
+                            "این دکمه از قبل در نوار بالا وجود دارد"
+                        else ->
+                            "می‌توانید از دکمه Edit در نوار بالای گوشی آن را اضافه کنید"
+                    }
+                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                }
+                return
+            }
+        }
+        showManualTileDialog()
+    }
+
+    private fun showManualTileDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("افزودن دکمه به نوار بالای گوشی")
+            .setMessage(
+                "۱. منوی بالای گوشی (کنار Wi-Fi و DND) را پایین بکشید.\\n" +
+                    "۲. آیکون ویرایش (مداد / Edit) را بزنید.\\n" +
+                    "۳. آیکون «DND Plus» را از پایین به بالا بکشید.\\n\\n" +
+                    "از این پس هر وقت خواستید بخوابید، فقط کافیست همین یک دکمه را بزنید تا هم DND گوشی روشن شود و هم پایش تماس ناشناس شروع شود."
+            )
+            .setPositiveButton("متوجه شدم", null)
+            .show()
+    }
+
+    private fun resolveFileName(uri: Uri): String? {
+        return try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) cursor.getString(idx) else null
+                    } else null
+                }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun requiredPermissions(): List<String> {
@@ -1109,36 +1362,66 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateStatusUi() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val enabled = prefs.getBoolean(KEY_ENABLED, true)
-        val dndState = DndUtils.getDndLabel(this)
-        val canOverlay = Settings.canDrawOverlays(this)
+        val enabled = prefs.getBoolean(KEY_ENABLED, false)
+        val isDnd = DndUtils.isDndEnabled(this)
 
-        tvStatus.text = if (enabled) {
-            "سرویس پایش فعال است • DND: $dndState"
+        tvDndBadge.text = if (isDnd) "DND فعال" else "حالت عادی"
+        tvDndBadge.setBackgroundColor(
+            Color.parseColor(if (isDnd) "#CCFBF1" else "#E2E8F0")
+        )
+        tvDndBadge.setTextColor(
+            Color.parseColor(if (isDnd) "#0F766E" else "#334155")
+        )
+
+        if (enabled) {
+            tvServiceTitle.text = "حالت خواب فعال است"
+            tvServiceSub.text = "تماس‌های ناشناس در DND با آلارم پخش می‌شوند"
         } else {
-            "سرویس متوقف است • DND: $dndState"
+            tvServiceTitle.text = "سرویس خاموش است"
+            tvServiceSub.text = "در طول روز در پس‌زمینه اجرا نمی‌شود"
         }
 
         val missing = requiredPermissions().filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
-        val permText = if (missing.isEmpty()) {
-            "دسترسی‌های Phone، Call Log و Contacts کامل است."
+        if (missing.isEmpty()) {
+            tvPermRuntimeStatus.text = "همه دسترسی‌ها تایید شده است"
+            badgeRuntimePerms.text = "فعال"
+            badgeRuntimePerms.setTextColor(Color.parseColor("#0F766E"))
         } else {
-            "دسترسی‌های ناقص: \${missing.joinToString { it.substringAfterLast('.') }}"
+            tvPermRuntimeStatus.text = "ناقص: \${missing.joinToString { it.substringAfterLast('.') }}"
+            badgeRuntimePerms.text = "نیاز به تایید"
+            badgeRuntimePerms.setTextColor(Color.parseColor("#DC2626"))
         }
-        val overlayText = if (canOverlay) {
-            "نمایش روی برنامه‌های دیگر: فعال"
-        } else {
-            "نمایش روی برنامه‌های دیگر: غیرفعال (دکمه ۲ را بزنید)"
-        }
-        tvPermissions.text = "$permText\\n$overlayText"
 
-        val soundUri = prefs.getString(KEY_SOUND_URI, null)
-        tvSoundPath.text = if (soundUri.isNullOrBlank()) {
-            "صدای فعلی: res/raw/${sanitizedSound} یا زنگ آلارم پیش‌فرض"
+        val hasDndPolicy = DndUtils.hasDndPolicyAccess(this)
+        if (hasDndPolicy) {
+            tvPermDndPolicyStatus.text = "تغییر خودکار DND با دکمه بالای گوشی فعال است"
+            badgeDndPolicyPerm.text = "فعال"
+            badgeDndPolicyPerm.setTextColor(Color.parseColor("#0F766E"))
         } else {
-            "صدای سفارشی انتخاب شده: $soundUri"
+            tvPermDndPolicyStatus.text = "برای کنترل همزمان DND گوشی لمس کنید"
+            badgeDndPolicyPerm.text = "نیاز به تایید"
+            badgeDndPolicyPerm.setTextColor(Color.parseColor("#D97706"))
+        }
+
+        val canOverlay = Settings.canDrawOverlays(this)
+        if (canOverlay) {
+            tvPermOverlayStatus.text = "مجوز نمایش روی صفحه قفل فعال است"
+            badgeOverlayPerm.text = "فعال"
+            badgeOverlayPerm.setTextColor(Color.parseColor("#0F766E"))
+        } else {
+            tvPermOverlayStatus.text = "برای روشن شدن صفحه روی شیائومی لمس کنید"
+            badgeOverlayPerm.text = "غیرفعال"
+            badgeOverlayPerm.setTextColor(Color.parseColor("#D97706"))
+        }
+
+        val soundName = prefs.getString(KEY_SOUND_NAME, null)
+        val soundUri = prefs.getString(KEY_SOUND_URI, null)
+        tvSoundPath.text = when {
+            !soundName.isNullOrBlank() -> "فایل انتخابی: $soundName"
+            !soundUri.isNullOrBlank() -> "فایل صوتی سفارشی انتخاب شده"
+            else -> "صدای پیش‌فرض: res/raw/${sanitizedSound} یا آلارم سیستم"
         }
 
         tvEventLog.text = CallLogStore.readAll(this)
@@ -1148,139 +1431,570 @@ class MainActivity : AppCompatActivity() {
 
   const activityMainXml = `<?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F8FAFC"
-    android:padding="20dp">
+    android:background="#F1F5F9"
+    android:fillViewport="true">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        android:paddingHorizontal="16dp"
+        android:paddingTop="20dp"
+        android:paddingBottom="28dp">
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/app_name"
-            android:textColor="#0F172A"
-            android:textSize="22sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tvStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:textColor="#334155"
-            android:textSize="14sp" />
-
-        <com.google.android.material.switchmaterial.SwitchMaterial
-            android:id="@+id/switchEnable"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:text="فعال بودن سرویس پایش تماس در پس‌زمینه"
-            android:textSize="15sp" />
-
-        <com.google.android.material.switchmaterial.SwitchMaterial
-            android:id="@+id/switchSim1Only"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="فقط سیم‌کارت ۱ (در صورت خاموش بودن: هر دو سیم‌کارت)"
-            android:textSize="14sp" />
-
-        <TextView
-            android:id="@+id/tvPermissions"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:textColor="#475569"
-            android:textSize="13sp" />
-
-        <Button
-            android:id="@+id/btnGrantPermissions"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="۱. اعطای دسترسی Phone، Call Log، Contacts و اعلان" />
-
-        <Button
-            android:id="@+id/btnOverlayPermission"
-            style="@style/Widget.Material3.Button.OutlinedButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="۲. اجازه نمایش روی برنامه‌های دیگر (ضروری برای Poco X3)" />
-
-        <Button
-            android:id="@+id/btnMiuiBattery"
-            style="@style/Widget.Material3.Button.OutlinedButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="۳. تنظیمات Autostart، باتری و صفحه قفل شیائومی" />
-
-        <TextView
-            android:id="@+id/tvSoundPath"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            android:textColor="#475569"
-            android:textSize="13sp" />
-
-        <Button
-            android:id="@+id/btnPickSound"
-            style="@style/Widget.Material3.Button.OutlinedButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="انتخاب فایل صوتی دلخواه (مثل Fairyland)" />
-
+        <!-- Header -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:orientation="horizontal">
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="4dp"
+            android:paddingBottom="14dp">
 
-            <Button
-                android:id="@+id/btnTestAlert"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:layout_weight="1"
-                android:text="تست آلارم و روشن شدن صفحه" />
-
-            <Button
-                android:id="@+id/btnStopAlert"
-                style="@style/Widget.Material3.Button.TonalButton"
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="توقف تست" />
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/app_name"
+                    android:textColor="#0F172A"
+                    android:textSize="22sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="فعال‌سازی سریع هنگام خواب از نوار بالای گوشی"
+                    android:textColor="#64748B"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvDndBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="#E2E8F0"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="5dp"
+                android:text="حالت عادی"
+                android:textColor="#334155"
+                android:textSize="11sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
-        <TextView
+        <!-- Card 1: Master Control, Sync DND & Quick Settings Tile -->
+        <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="22dp"
-            android:text="گزارش آخرین تماس‌های بررسی‌شده (برای عیب‌یابی):"
-            android:textColor="#0F172A"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            app:cardBackgroundColor="#FFFFFF"
+            app:cardCornerRadius="16dp"
+            app:cardElevation="0dp"
+            app:strokeColor="#E2E8F0"
+            app:strokeWidth="1dp">
 
-        <TextView
-            android:id="@+id/tvEventLog"
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tvServiceTitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="سرویس خاموش است (آماده خواب)"
+                            android:textColor="#0F172A"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvServiceSub"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="در طول روز مصرف باتری و اعلان ندارد"
+                            android:textColor="#64748B"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchEnable"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginVertical="12dp"
+                    android:background="#F1F5F9" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="تغییر همزمان DND گوشی"
+                            android:textColor="#0F172A"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="با زدن دکمه DND Plus، مزاحم‌نشوید گوشی هم روشن/خاموش شود"
+                            android:textColor="#64748B"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchSyncDnd"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginVertical="12dp"
+                    android:background="#F1F5F9" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="محدود به سیم‌کارت ۱"
+                            android:textColor="#0F172A"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="در صورت خاموش بودن: هر دو سیم‌کارت"
+                            android:textColor="#64748B"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchSim1Only"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/btnAddQuickTile"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:text="افزودن دکمه DND Plus به منوی کشویی بالای گوشی"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Card 2: Alarm Sound -->
+        <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:background="#0F172A"
-            android:fontFamily="monospace"
-            android:padding="12dp"
-            android:text="هنوز رویدادی ثبت نشده است."
-            android:textColor="#E2E8F0"
-            android:textDirection="ltr"
-            android:textSize="11sp" />
+            android:layout_marginTop="12dp"
+            app:cardBackgroundColor="#FFFFFF"
+            app:cardCornerRadius="16dp"
+            app:cardElevation="0dp"
+            app:strokeColor="#E2E8F0"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="صدای آلارم"
+                    android:textColor="#0F172A"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvSoundPath"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="صدای پیش‌فرض آلارم سیستم"
+                    android:textColor="#64748B"
+                    android:textSize="12sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnPickSound"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:text="انتخاب فایل صوتی"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btnResetSound"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="پیش‌فرض"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnTestAlert"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:backgroundTint="#0F766E"
+                        android:text="تست صدا و صفحه"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btnStopAlert"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="توقف"
+                        android:textSize="13sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Card 3: Permissions & MIUI Checklist -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            app:cardBackgroundColor="#FFFFFF"
+            app:cardCornerRadius="16dp"
+            app:cardElevation="0dp"
+            app:strokeColor="#E2E8F0"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="دسترسی‌ها و تنظیمات Poco X3"
+                    android:textColor="#0F172A"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:id="@+id/rowRuntimePerms"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingVertical="8dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="دسترسی تماس، گزارش تماس و مخاطبین"
+                            android:textColor="#0F172A"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/tvPermRuntimeStatus"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="بررسی وضعیت..."
+                            android:textColor="#64748B"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/badgeRuntimePerms"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="تنظیم"
+                        android:textColor="#0F766E"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="#F1F5F9" />
+
+                <LinearLayout
+                    android:id="@+id/rowDndPolicyPerm"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingVertical="8dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="اجازه روشن/خاموش کردن خودکار DND"
+                            android:textColor="#0F172A"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/tvPermDndPolicyStatus"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="برای عملکرد تک‌کلیکی دکمه بالا"
+                            android:textColor="#64748B"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/badgeDndPolicyPerm"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="تنظیم"
+                        android:textColor="#0F766E"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="#F1F5F9" />
+
+                <LinearLayout
+                    android:id="@+id/rowOverlayPerm"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingVertical="8dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="نمایش روی برنامه‌های دیگر (Overlay)"
+                            android:textColor="#0F172A"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/tvPermOverlayStatus"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="برای روشن شدن صفحه روی شیائومی"
+                            android:textColor="#64748B"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/badgeOverlayPerm"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="تنظیم"
+                        android:textColor="#0F766E"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="#F1F5F9" />
+
+                <LinearLayout
+                    android:id="@+id/rowMiuiSettings"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingVertical="8dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="شروع خودکار، باتری و صفحه قفل (MIUI)"
+                            android:textColor="#0F172A"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="Autostart و Battery: No restrictions"
+                            android:textColor="#64748B"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="باز کردن"
+                        android:textColor="#0F766E"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Card 4: Call Event Log -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            app:cardBackgroundColor="#FFFFFF"
+            app:cardCornerRadius="16dp"
+            app:cardElevation="0dp"
+            app:strokeColor="#E2E8F0"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="گزارش رویدادها"
+                        android:textColor="#0F172A"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnClearLog"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:padding="4dp"
+                        android:text="پاک کردن"
+                        android:textColor="#64748B"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvEventLog"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="#0F172A"
+                    android:fontFamily="monospace"
+                    android:padding="12dp"
+                    android:text="هنوز تماسی ثبت نشده است."
+                    android:textColor="#CBD5E1"
+                    android:textDirection="ltr"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
     </LinearLayout>
 </ScrollView>
@@ -1298,28 +2012,39 @@ class MainActivity : AppCompatActivity() {
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="تماس ورودی در حالت سکوت (DND)"
+        android:background="#1E293B"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="6dp"
+        android:text="تماس ورودی در حالت سکوت"
         android:textColor="#94A3B8"
-        android:textSize="14sp" />
+        android:textSize="12sp" />
 
     <TextView
         android:id="@+id/tvAlertCaller"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
+        android:layout_marginTop="20dp"
         android:gravity="center"
         android:text="شماره ناشناس"
-        android:textColor="#FFFFFF"
-        android:textSize="26sp"
+        android:textColor="#F8FAFC"
+        android:textSize="28sp"
         android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="مخاطب ذخیره شده نیست"
+        android:textColor="#64748B"
+        android:textSize="13sp" />
 
     <Button
         android:id="@+id/btnDismissAlert"
         android:layout_width="match_parent"
         android:layout_height="56dp"
-        android:layout_marginTop="36dp"
+        android:layout_marginTop="40dp"
         android:backgroundTint="#DC2626"
-        android:text="قطع صدای آلارم"
+        android:text="قطع آلارم"
         android:textColor="#FFFFFF"
         android:textSize="16sp" />
 
@@ -1464,12 +2189,22 @@ jobs:
       content: callLogStoreKt,
     },
     {
+      id: 'dnd_plus_tile',
+      path: `app/src/main/java/${pkgPath}/DndPlusTileService.kt`,
+      name: 'DndPlusTileService.kt',
+      language: 'kotlin',
+      apiTag: 'TileService · Quick Settings',
+      summaryFa:
+        'افزودن دکمه DND Plus به منوی کشویی بالای گوشی برای روشن/خاموش کردن همزمان DND و پایش تماس فقط در زمان خواب.',
+      content: dndPlusTileServiceKt,
+    },
+    {
       id: 'boot_receiver',
       path: `app/src/main/java/${pkgPath}/BootReceiver.kt`,
       name: 'BootReceiver.kt',
       language: 'kotlin',
       apiTag: 'Auto Restart',
-      summaryFa: 'شروع مجدد خودکار سرویس پایش پس از روشن شدن گوشی.',
+      summaryFa: 'شروع مجدد خودکار سرویس در صورت فعال بودن وضعیت خواب پیش از ری‌استارت.',
       content: bootReceiverKt,
     },
     {
@@ -1477,9 +2212,9 @@ jobs:
       path: `app/src/main/java/${pkgPath}/MainActivity.kt`,
       name: 'MainActivity.kt',
       language: 'kotlin',
-      apiTag: 'Permissions · Audio Picker · Event Log',
+      apiTag: 'Quick Tile · DND Policy · Audio Picker',
       summaryFa:
-        'رابط کاربری با دسترسی‌های Phone / Call Log / Contacts / Overlay، کلید انتخاب سیم‌کارت، انتخاب صدای دلخواه و نمایش زنده لاگ تماس.',
+        'رابط کاربری مدرن با امکان افزودن دکمه به نوار بالا، هماهنگ‌سازی DND، مجوزها، انتخاب صدای دلخواه و گزارش زنده تماس.',
       content: mainActivityKt,
     },
     {
@@ -1487,9 +2222,9 @@ jobs:
       path: 'app/src/main/AndroidManifest.xml',
       name: 'AndroidManifest.xml',
       language: 'xml',
-      apiTag: 'Permissions · Receiver · Service',
+      apiTag: 'Permissions · TileService · Service',
       summaryFa:
-        'ثبت دسترسی‌های تماس، USE_FULL_SCREEN_INTENT، SYSTEM_ALERT_WINDOW، BootReceiver و CallAlertService.',
+        'ثبت دسترسی‌های تماس، USE_FULL_SCREEN_INTENT، SYSTEM_ALERT_WINDOW، DndPlusTileService و CallAlertService.',
       content: manifestXml,
     },
     {
@@ -1498,7 +2233,7 @@ jobs:
       name: 'activity_main.xml',
       language: 'xml',
       apiTag: 'UI Layout',
-      summaryFa: 'لایه XML صفحه اصلی با کلید سیم‌کارت، دسترسی شیائومی و کادر گزارش زنده تماس.',
+      summaryFa: 'لایه XML صفحه اصلی با کارت‌های Material 3، دکمه Quick Settings و چک‌لیست مجوزها.',
       content: activityMainXml,
     },
     {

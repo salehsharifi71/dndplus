@@ -21,6 +21,28 @@ object DndUtils {
         return isStandardDnd || isMiuiZen
     }
 
+    fun hasDndPolicyAccess(context: Context): Boolean {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        return nm.isNotificationPolicyAccessGranted
+    }
+
+    fun setSystemDnd(context: Context, enableDnd: Boolean): Boolean {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!nm.isNotificationPolicyAccessGranted) return false
+        return try {
+            nm.setInterruptionFilter(
+                if (enableDnd) {
+                    NotificationManager.INTERRUPTION_FILTER_PRIORITY
+                } else {
+                    NotificationManager.INTERRUPTION_FILTER_ALL
+                }
+            )
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun getDndLabel(context: Context): String {
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

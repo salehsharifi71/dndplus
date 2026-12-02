@@ -24,6 +24,13 @@ object CallLogStore {
     fun readAll(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS_LOG, Context.MODE_PRIVATE)
         val text = prefs.getString(KEY_LINES, "") ?: ""
-        return text.ifBlank { "هنوز رویداد تماسی ثبت نشده است." }
+        return text.ifBlank { "هنوز تماسی ثبت نشده است." }
+    }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS_LOG, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_LINES)
+            .apply()
     }
 }

@@ -37,7 +37,8 @@ class CallAlertService : Service() {
     }
 
     companion object {
-        private const val MONITOR_CHANNEL_ID = "dnd_plus_monitor_channel"
+        private const val OLD_MONITOR_CHANNEL_ID = "dnd_plus_monitor_channel"
+        private const val MONITOR_CHANNEL_ID = "dnd_plus_monitor_min_v2"
         private const val ALERT_CHANNEL_ID = "dnd_plus_alert_channel"
         private const val MONITOR_NOTIFICATION_ID = 7070
         private const val ALERT_NOTIFICATION_ID = 7071
@@ -157,7 +158,6 @@ class CallAlertService : Service() {
             acquire(WAKE_DURATION_MS)
         }
 
-        // نمایش اعلان تمام‌صفحه برای روشن کردن قطعی صفحه در MIUI و اندروید ۱۰ تا ۱۴
         val fullScreenIntent = Intent(this, IncomingAlertActivity::class.java).apply {
             putExtra(IncomingAlertActivity.EXTRA_CALLER_TEXT, caller)
             addFlags(
@@ -185,13 +185,13 @@ class CallAlertService : Service() {
 
         val alertNotification = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.sym_call_incoming)
-            .setContentTitle("تماس ناشناس در حالت سکوت")
-            .setContentText("تماس از: $caller")
+            .setContentTitle("تماس ناشناس")
+            .setContentText(caller)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setFullScreenIntent(fullScreenPendingIntent, true)
-            .addAction(android.R.drawable.ic_media_pause, "قطع آلارم", stopPendingIntent)
+            .addAction(android.R.drawable.ic_media_pause, "قطع", stopPendingIntent)
             .setAutoCancel(true)
             .build()
 
@@ -303,23 +303,27 @@ class CallAlertService : Service() {
     private fun createChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(NotificationManager::class.java)
+            nm.deleteNotificationChannel(OLD_MONITOR_CHANNEL_ID)
 
             val monitorChannel = NotificationChannel(
                 MONITOR_CHANNEL_ID,
-                "سرویس پایش تماس DND Plus",
-                NotificationManager.IMPORTANCE_LOW
+                "DND Plus",
+                NotificationManager.IMPORTANCE_MIN
             ).apply {
-                description = "پایش فعال تماس‌های ناشناس در حالت سکوت"
+                description = "پایش تماس در پس‌زمینه"
                 setShowBadge(false)
+                enableLights(false)
+                enableVibration(false)
+                setSound(null, null)
             }
             nm.createNotificationChannel(monitorChannel)
 
             val alertChannel = NotificationChannel(
                 ALERT_CHANNEL_ID,
-                "هشدار فوری تماس ناشناس",
+                "هشدار تماس ناشناس",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "روشن کردن صفحه هنگام تماس ناشناس در DND"
+                description = "نمایش فوری روی صفحه قفل"
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 setSound(null, null)
             }
@@ -338,8 +342,10 @@ class CallAlertService : Service() {
 
         return NotificationCompat.Builder(this, MONITOR_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.sym_call_incoming)
-            .setContentTitle("DND Plus فعال است")
-            .setContentText("در انتظار تماس ناشناس یا Private در حالت DND")
+            .setContentTitle("DND Plus")
+            .setContentText("فعال")
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setShowWhen(false)
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(openPending)
