@@ -1,12 +1,12 @@
 package com.dndplus.callalert
 
-import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.TextView
@@ -18,6 +18,9 @@ class IncomingAlertActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_CALLER_TEXT = "extra_caller_text"
         const val ACTION_CLOSE_ALERT_UI = "com.dndplus.callalert.CLOSE_ALERT_UI"
+
+        @Volatile
+        var isVisible: Boolean = false
     }
 
     private val closeReceiver = object : BroadcastReceiver() {
@@ -32,17 +35,14 @@ class IncomingAlertActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
-            val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-            km.requestDismissKeyguard(this, null)
-        } else {
-            @Suppress("DEPRECATION")
-            window.addFlags(
-                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
-                    WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
-            )
         }
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        @Suppress("DEPRECATION")
+        window.addFlags(
+            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_ALLOW_LOCK_WHILE_SCREEN_ON
+        )
 
         setContentView(R.layout.activity_incoming_alert)
 
@@ -63,6 +63,32 @@ class IncomingAlertActivity : AppCompatActivity() {
         )
     }
 
+    override fun onStart() {
+        super.onStart()
+        isVisible = true
+    }
+
+    override fun onStop() {
+        isVisible = false
+        super.onStop()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_VOLUME_UP,
+                KeyEvent.KEYCODE_VOLUME_DOWN,
+                KeyEvent.KEYCODE_VOLUME_MUTE,
+                KeyEvent.KEYCODE_HEADSETHOOK -> {
+                    CallAlertService.stopAlert(this)
+                    finish()
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val caller = intent.getStringExtra(EXTRA_CALLER_TEXT) ?: "شماره ناشناس"
@@ -70,6 +96,7 @@ class IncomingAlertActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        isVisible = false
         try {
             unregisterReceiver(closeReceiver)
         } catch (_: Exception) {

@@ -163,6 +163,7 @@ dependencies {
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTop"
+            android:showForAllUsers="true"
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
 
@@ -250,7 +251,11 @@ object CallStateTracker {
 
 import android.app.NotificationManager
 import android.content.Context
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
+import kotlin.math.roundToInt
 
 object DndUtils {
 
@@ -284,6 +289,56 @@ object DndUtils {
         } catch (_: Exception) {
             false
         }
+    }
+
+    fun setRingVolumePercent(context: Context, percent: Int): Boolean {
+        return try {
+            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_RING)
+            if (maxVol <= 0) return false
+            val clamped = percent.coerceIn(0, 100)
+            val targetIndex = ((maxVol * clamped) / 100f).roundToInt().let { idx ->
+                if (clamped > 0 && idx == 0) 1 else idx.coerceIn(0, maxVol)
+            }
+            audioManager.setStreamVolume(AudioManager.STREAM_RING, targetIndex, 0)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun applySleepMode(context: Context, enableSleep: Boolean): Boolean {
+        val appContext = context.applicationContext
+        val prefs = appContext.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(MainActivity.KEY_ENABLED, enableSleep).apply()
+
+        val syncSystemDnd = prefs.getBoolean(MainActivity.KEY_SYNC_SYSTEM_DND, true)
+        val autoRingVol = prefs.getBoolean(MainActivity.KEY_AUTO_RING_VOLUME, true)
+        val sleepVolPercent = prefs.getInt(MainActivity.KEY_SLEEP_VOLUME_PERCENT, MainActivity.DEFAULT_SLEEP_VOLUME)
+        val awakeVolPercent = prefs.getInt(MainActivity.KEY_AWAKE_VOLUME_PERCENT, MainActivity.DEFAULT_AWAKE_VOLUME)
+
+        var dndChangedOk = true
+        if (enableSleep) {
+            if (autoRingVol) {
+                setRingVolumePercent(appContext, sleepVolPercent)
+            }
+            if (syncSystemDnd) {
+                dndChangedOk = setSystemDnd(appContext, enableDnd = true)
+            }
+            CallAlertService.startMonitor(appContext)
+        } else {
+            CallAlertService.stopMonitor(appContext)
+            if (syncSystemDnd) {
+                dndChangedOk = setSystemDnd(appContext, enableDnd = false)
+            }
+            if (autoRingVol) {
+                setRingVolumePercent(appContext, awakeVolPercent)
+                Handler(Looper.getMainLooper()).postDelayed({
+                    setRingVolumePercent(appContext, awakeVolPercent)
+                }, 250L)
+            }
+        }
+        return dndChangedOk
     }
 
     fun getDndLabel(context: Context): String {
@@ -511,10 +566,12 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.database.ContentObserver
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -526,6 +583,8 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.Settings
 import android.telephony.TelephonyManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -535,17 +594,32 @@ class CallAlertService : Service() {
     private var mediaPlayer: MediaPlayer? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var dynamicReceiver: CallReceiver? = null
+    private var alertHardwareReceiver: BroadcastReceiver? = null
+    private var volumeContentObserver: ContentObserver? = null
     private var audioFocusRequest: AudioFocusRequest? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Volatile
+    private var isAlertActive = false
+
+    @Volatile
+    private var alertTriggerElapsedMs = 0L
+
+    private var baselineAlarmVol = -1
+    private var baselineRingVol = -1
+    private var baselineMusicVol = -1
 
     private val autoStopAlertRunnable = Runnable {
         stopActiveAlertOnly()
     }
 
+    private var retryLaunchRunnable: Runnable? = null
+
     companion object {
         private const val OLD_MONITOR_CHANNEL_ID = "dnd_plus_monitor_channel"
+        private const val OLD_ALERT_CHANNEL_ID = "dnd_plus_alert_channel"
         private const val MONITOR_CHANNEL_ID = "dnd_plus_monitor_min_v2"
-        private const val ALERT_CHANNEL_ID = "dnd_plus_alert_channel"
+        private const val ALERT_CHANNEL_ID = "dnd_plus_alert_channel_v2"
         private const val MONITOR_NOTIFICATION_ID = 7070
         private const val ALERT_NOTIFICATION_ID = 7071
 
@@ -553,8 +627,9 @@ class CallAlertService : Service() {
         private const val ACTION_TRIGGER_ALERT = "${config.packageName}.ACTION_TRIGGER_ALERT"
         private const val ACTION_STOP_ALERT = "${config.packageName}.ACTION_STOP_ALERT"
         private const val EXTRA_CALLER = "extra_caller"
+        private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
 
-        private const val WAKE_DURATION_MS = ${config.wakeDurationSeconds * 1000}L
+        private const val WAKE_DURATION_MS = ${Math.max(config.wakeDurationSeconds, 20) * 1000}L
         private const val MAX_ALARM_DURATION_MS = 45_000L
 
         fun startMonitor(context: Context) {
@@ -609,6 +684,9 @@ class CallAlertService : Service() {
         when (intent?.action) {
             ACTION_TRIGGER_ALERT -> {
                 val caller = intent.getStringExtra(EXTRA_CALLER) ?: "شماره ناشناس"
+                isAlertActive = true
+                alertTriggerElapsedMs = SystemClock.elapsedRealtime()
+                registerAlertHardwareListeners()
                 wakeScreenAndShowUi(caller)
                 playAlarmSound()
                 mainHandler.removeCallbacks(autoStopAlertRunnable)
@@ -651,11 +729,111 @@ class CallAlertService : Service() {
         dynamicReceiver = receiver
     }
 
+    private fun registerAlertHardwareListeners() {
+        unregisterAlertHardwareListeners()
+        snapshotStreamVolumes()
+
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (!isAlertActive) return
+                val elapsed = SystemClock.elapsedRealtime() - alertTriggerElapsedMs
+                when (intent.action) {
+                    Intent.ACTION_SCREEN_OFF -> {
+                        if (elapsed > 600L) {
+                            CallLogStore.append(context, "STOP -> دکمه پاور (خاموش شدن صفحه)")
+                            stopActiveAlertOnly()
+                        }
+                    }
+
+                    Intent.ACTION_SCREEN_ON -> {
+                        if (elapsed > 1500L) {
+                            CallLogStore.append(context, "STOP -> دکمه پاور (روشن شدن صفحه)")
+                            stopActiveAlertOnly()
+                        }
+                    }
+
+                    ACTION_VOLUME_CHANGED -> {
+                        if (elapsed > 500L) {
+                            CallLogStore.append(context, "STOP -> دکمه ولوم")
+                            stopActiveAlertOnly()
+                        }
+                    }
+                }
+            }
+        }
+
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(ACTION_VOLUME_CHANGED)
+        }
+        ContextCompat.registerReceiver(
+            this,
+            receiver,
+            filter,
+            ContextCompat.RECEIVER_EXPORTED
+        )
+        alertHardwareReceiver = receiver
+
+        val observer = object : ContentObserver(mainHandler) {
+            override fun onChange(selfChange: Boolean) {
+                if (!isAlertActive) return
+                val elapsed = SystemClock.elapsedRealtime() - alertTriggerElapsedMs
+                if (elapsed <= 500L) return
+                if (hasAnyStreamVolumeChanged()) {
+                    CallLogStore.append(this@CallAlertService, "STOP -> تغییر ولوم")
+                    stopActiveAlertOnly()
+                }
+            }
+        }
+        try {
+            contentResolver.registerContentObserver(
+                Settings.System.CONTENT_URI,
+                true,
+                observer
+            )
+            volumeContentObserver = observer
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun unregisterAlertHardwareListeners() {
+        alertHardwareReceiver?.let {
+            try {
+                unregisterReceiver(it)
+            } catch (_: Exception) {
+            }
+        }
+        alertHardwareReceiver = null
+
+        volumeContentObserver?.let {
+            try {
+                contentResolver.unregisterContentObserver(it)
+            } catch (_: Exception) {
+            }
+        }
+        volumeContentObserver = null
+    }
+
+    private fun snapshotStreamVolumes() {
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        baselineAlarmVol = am.getStreamVolume(AudioManager.STREAM_ALARM)
+        baselineRingVol = am.getStreamVolume(AudioManager.STREAM_RING)
+        baselineMusicVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+    }
+
+    private fun hasAnyStreamVolumeChanged(): Boolean {
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        return am.getStreamVolume(AudioManager.STREAM_ALARM) != baselineAlarmVol ||
+            am.getStreamVolume(AudioManager.STREAM_RING) != baselineRingVol ||
+            am.getStreamVolume(AudioManager.STREAM_MUSIC) != baselineMusicVol
+    }
+
     @Suppress("DEPRECATION")
     private fun wakeScreenAndShowUi(caller: String) {
         releaseWakeLock()
         val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-        val flags = PowerManager.FULL_WAKE_LOCK or
+        val flags = PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
             PowerManager.ACQUIRE_CAUSES_WAKEUP or
             PowerManager.ON_AFTER_RELEASE
 
@@ -669,7 +847,8 @@ class CallAlertService : Service() {
             addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_NO_USER_ACTION
             )
         }
         val fullScreenPendingIntent = PendingIntent.getActivity(
@@ -694,7 +873,7 @@ class CallAlertService : Service() {
             .setContentTitle("تماس ناشناس")
             .setContentText(caller)
             .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setFullScreenIntent(fullScreenPendingIntent, true)
             .addAction(android.R.drawable.ic_media_pause, "قطع", stopPendingIntent)
@@ -709,6 +888,18 @@ class CallAlertService : Service() {
         } catch (e: Exception) {
             CallLogStore.append(this, "startActivity note: \${e.javaClass.simpleName}")
         }
+
+        retryLaunchRunnable?.let { mainHandler.removeCallbacks(it) }
+        val retry = Runnable {
+            if (isAlertActive && !IncomingAlertActivity.isVisible) {
+                try {
+                    startActivity(fullScreenIntent)
+                } catch (_: Exception) {
+                }
+            }
+        }
+        retryLaunchRunnable = retry
+        mainHandler.postDelayed(retry, 450L)
     }
 
     private fun playAlarmSound() {
@@ -737,6 +928,13 @@ class CallAlertService : Service() {
 
         val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
         val customUriString = prefs.getString(MainActivity.KEY_SOUND_URI, null)
+        val autoRingVol = prefs.getBoolean(MainActivity.KEY_AUTO_RING_VOLUME, true)
+        val sleepVolPercent = prefs.getInt(MainActivity.KEY_SLEEP_VOLUME_PERCENT, MainActivity.DEFAULT_SLEEP_VOLUME)
+        val playerVolume = if (autoRingVol) {
+            (sleepVolPercent / 100f).coerceIn(0.05f, 1.0f)
+        } else {
+            1.0f
+        }
 
         val player = MediaPlayer()
         try {
@@ -759,7 +957,7 @@ class CallAlertService : Service() {
             }
 
             player.isLooping = true
-            player.setVolume(1.0f, 1.0f)
+            player.setVolume(playerVolume, playerVolume)
             player.prepare()
             player.start()
             mediaPlayer = player
@@ -770,7 +968,11 @@ class CallAlertService : Service() {
     }
 
     private fun stopActiveAlertOnly() {
+        isAlertActive = false
         mainHandler.removeCallbacks(autoStopAlertRunnable)
+        retryLaunchRunnable?.let { mainHandler.removeCallbacks(it) }
+        retryLaunchRunnable = null
+        unregisterAlertHardwareListeners()
         stopMediaPlayer()
         releaseWakeLock()
         val nm = getSystemService(NotificationManager::class.java)
@@ -810,6 +1012,7 @@ class CallAlertService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(NotificationManager::class.java)
             nm.deleteNotificationChannel(OLD_MONITOR_CHANNEL_ID)
+            nm.deleteNotificationChannel(OLD_ALERT_CHANNEL_ID)
 
             val monitorChannel = NotificationChannel(
                 MONITOR_CHANNEL_ID,
@@ -829,8 +1032,10 @@ class CallAlertService : Service() {
                 "هشدار تماس ناشناس",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "نمایش فوری روی صفحه قفل"
+                description = "نمایش فوری روی صفحه قفل و روشن کردن صفحه"
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                enableLights(true)
+                enableVibration(true)
                 setSound(null, null)
             }
             nm.createNotificationChannel(alertChannel)
@@ -874,13 +1079,13 @@ class CallAlertService : Service() {
 
   const incomingAlertActivityKt = `package ${config.packageName}
 
-import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.TextView
@@ -892,6 +1097,9 @@ class IncomingAlertActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_CALLER_TEXT = "extra_caller_text"
         const val ACTION_CLOSE_ALERT_UI = "${config.packageName}.CLOSE_ALERT_UI"
+
+        @Volatile
+        var isVisible: Boolean = false
     }
 
     private val closeReceiver = object : BroadcastReceiver() {
@@ -906,17 +1114,14 @@ class IncomingAlertActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
-            val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-            km.requestDismissKeyguard(this, null)
-        } else {
-            @Suppress("DEPRECATION")
-            window.addFlags(
-                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
-                    WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
-            )
         }
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        @Suppress("DEPRECATION")
+        window.addFlags(
+            WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                WindowManager.LayoutParams.FLAG_ALLOW_LOCK_WHILE_SCREEN_ON
+        )
 
         setContentView(R.layout.activity_incoming_alert)
 
@@ -937,6 +1142,32 @@ class IncomingAlertActivity : AppCompatActivity() {
         )
     }
 
+    override fun onStart() {
+        super.onStart()
+        isVisible = true
+    }
+
+    override fun onStop() {
+        isVisible = false
+        super.onStop()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_VOLUME_UP,
+                KeyEvent.KEYCODE_VOLUME_DOWN,
+                KeyEvent.KEYCODE_VOLUME_MUTE,
+                KeyEvent.KEYCODE_HEADSETHOOK -> {
+                    CallAlertService.stopAlert(this)
+                    finish()
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val caller = intent.getStringExtra(EXTRA_CALLER_TEXT) ?: "شماره ناشناس"
@@ -944,6 +1175,7 @@ class IncomingAlertActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        isVisible = false
         try {
             unregisterReceiver(closeReceiver)
         } catch (_: Exception) {
@@ -988,19 +1220,7 @@ class DndPlusTileService : TileService() {
         val currentlyEnabled = prefs.getBoolean(MainActivity.KEY_ENABLED, false)
         val nextEnabled = !currentlyEnabled
 
-        prefs.edit().putBoolean(MainActivity.KEY_ENABLED, nextEnabled).apply()
-
-        if (nextEnabled) {
-            CallAlertService.startMonitor(applicationContext)
-        } else {
-            CallAlertService.stopMonitor(applicationContext)
-        }
-
-        val syncSystemDnd = prefs.getBoolean(MainActivity.KEY_SYNC_SYSTEM_DND, true)
-        if (syncSystemDnd) {
-            DndUtils.setSystemDnd(applicationContext, enableDnd = nextEnabled)
-        }
-
+        DndUtils.applySleepMode(applicationContext, enableSleep = nextEnabled)
         refreshTileState()
     }
 
@@ -1076,6 +1296,8 @@ object CallLogStore {
   const mainActivityKt = `package ${config.packageName}
 
 import android.Manifest
+import android.app.Activity
+import android.app.NotificationManager
 import android.app.StatusBarManager
 import android.content.ComponentName
 import android.content.Context
@@ -1083,19 +1305,23 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.Icon
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import com.google.android.material.switchmaterial.SwitchMaterial
 
 class MainActivity : AppCompatActivity() {
@@ -1107,6 +1333,12 @@ class MainActivity : AppCompatActivity() {
         const val KEY_SIM1_ONLY = "sim1_only"
         const val KEY_SOUND_URI = "custom_sound_uri"
         const val KEY_SOUND_NAME = "custom_sound_name"
+        const val KEY_AUTO_RING_VOLUME = "auto_ring_volume"
+        const val KEY_SLEEP_VOLUME_PERCENT = "sleep_volume_percent"
+        const val KEY_AWAKE_VOLUME_PERCENT = "awake_volume_percent"
+
+        const val DEFAULT_SLEEP_VOLUME = 40
+        const val DEFAULT_AWAKE_VOLUME = 100
     }
 
     private lateinit var tvDndBadge: TextView
@@ -1119,10 +1351,22 @@ class MainActivity : AppCompatActivity() {
     private lateinit var badgeDndPolicyPerm: TextView
     private lateinit var tvPermOverlayStatus: TextView
     private lateinit var badgeOverlayPerm: TextView
+    private lateinit var tvPermFullScreenStatus: TextView
+    private lateinit var badgeFullScreenPerm: TextView
+    private lateinit var dividerFullScreenPerm: View
+    private lateinit var rowFullScreenPerm: LinearLayout
     private lateinit var tvEventLog: TextView
     private lateinit var switchEnable: SwitchMaterial
     private lateinit var switchSyncDnd: SwitchMaterial
     private lateinit var switchSim1Only: SwitchMaterial
+    private lateinit var switchAutoVolume: SwitchMaterial
+    private lateinit var layoutVolumeSliders: LinearLayout
+    private lateinit var tvSleepVolumeValue: TextView
+    private lateinit var seekSleepVolume: SeekBar
+    private lateinit var tvAwakeVolumeValue: TextView
+    private lateinit var seekAwakeVolume: SeekBar
+
+    private var suppressMasterSwitchListener = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -1131,6 +1375,38 @@ class MainActivity : AppCompatActivity() {
         if (switchEnable.isChecked) {
             CallAlertService.startMonitor(this)
         }
+    }
+
+    private val ringtonePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
+        val data = result.data ?: return@registerForActivityResult
+        val pickedUri = IntentCompat.getParcelableExtra(
+            data,
+            RingtoneManager.EXTRA_RINGTONE_PICKED_URI,
+            Uri::class.java
+        )
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (pickedUri != null) {
+            val title = try {
+                RingtoneManager.getRingtone(this, pickedUri)?.getTitle(this)
+            } catch (_: Exception) {
+                null
+            } ?: resolveFileName(pickedUri) ?: "زنگ انتخاب‌شده"
+
+            prefs.edit()
+                .putString(KEY_SOUND_URI, pickedUri.toString())
+                .putString(KEY_SOUND_NAME, title)
+                .apply()
+            Toast.makeText(this, "صدای آلارم ذخیره شد: $title", Toast.LENGTH_SHORT).show()
+        } else {
+            prefs.edit()
+                .remove(KEY_SOUND_URI)
+                .remove(KEY_SOUND_NAME)
+                .apply()
+        }
+        updateStatusUi()
     }
 
     private val pickAudioLauncher = registerForActivityResult(
@@ -1150,7 +1426,7 @@ class MainActivity : AppCompatActivity() {
                 .putString(KEY_SOUND_URI, uri.toString())
                 .putString(KEY_SOUND_NAME, displayName)
                 .apply()
-            Toast.makeText(this, "صدای آلارم ذخیره شد", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "فایل صوتی ذخیره شد", Toast.LENGTH_SHORT).show()
             updateStatusUi()
         }
     }
@@ -1169,16 +1445,36 @@ class MainActivity : AppCompatActivity() {
         badgeDndPolicyPerm = findViewById(R.id.badgeDndPolicyPerm)
         tvPermOverlayStatus = findViewById(R.id.tvPermOverlayStatus)
         badgeOverlayPerm = findViewById(R.id.badgeOverlayPerm)
+        tvPermFullScreenStatus = findViewById(R.id.tvPermFullScreenStatus)
+        badgeFullScreenPerm = findViewById(R.id.badgeFullScreenPerm)
+        dividerFullScreenPerm = findViewById(R.id.dividerFullScreenPerm)
+        rowFullScreenPerm = findViewById(R.id.rowFullScreenPerm)
         tvEventLog = findViewById(R.id.tvEventLog)
         switchEnable = findViewById(R.id.switchEnable)
         switchSyncDnd = findViewById(R.id.switchSyncDnd)
         switchSim1Only = findViewById(R.id.switchSim1Only)
+        switchAutoVolume = findViewById(R.id.switchAutoVolume)
+        layoutVolumeSliders = findViewById(R.id.layoutVolumeSliders)
+        tvSleepVolumeValue = findViewById(R.id.tvSleepVolumeValue)
+        seekSleepVolume = findViewById(R.id.seekSleepVolume)
+        tvAwakeVolumeValue = findViewById(R.id.tvAwakeVolumeValue)
+        seekAwakeVolume = findViewById(R.id.seekAwakeVolume)
 
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val isEnabled = prefs.getBoolean(KEY_ENABLED, false)
         switchEnable.isChecked = isEnabled
         switchSyncDnd.isChecked = prefs.getBoolean(KEY_SYNC_SYSTEM_DND, true)
         switchSim1Only.isChecked = prefs.getBoolean(KEY_SIM1_ONLY, ${simFilterDefault})
+
+        val autoVol = prefs.getBoolean(KEY_AUTO_RING_VOLUME, true)
+        val sleepVol = prefs.getInt(KEY_SLEEP_VOLUME_PERCENT, DEFAULT_SLEEP_VOLUME).coerceIn(10, 100)
+        val awakeVol = prefs.getInt(KEY_AWAKE_VOLUME_PERCENT, DEFAULT_AWAKE_VOLUME).coerceIn(10, 100)
+        switchAutoVolume.isChecked = autoVol
+        seekSleepVolume.progress = sleepVol - 10
+        seekAwakeVolume.progress = awakeVol - 10
+        tvSleepVolumeValue.text = "\${sleepVol}%"
+        tvAwakeVolumeValue.text = "\${awakeVol}%"
+        layoutVolumeSliders.visibility = if (autoVol) View.VISIBLE else View.GONE
 
         if (isEnabled) {
             CallAlertService.startMonitor(this)
@@ -1187,21 +1483,14 @@ class MainActivity : AppCompatActivity() {
         }
 
         switchEnable.setOnCheckedChangeListener { _, isChecked ->
-            prefs.edit().putBoolean(KEY_ENABLED, isChecked).apply()
-            if (isChecked) {
-                CallAlertService.startMonitor(this)
-            } else {
-                CallAlertService.stopMonitor(this)
-            }
-            if (switchSyncDnd.isChecked) {
-                val ok = DndUtils.setSystemDnd(this, enableDnd = isChecked)
-                if (!ok && isChecked) {
-                    Toast.makeText(
-                        this,
-                        "برای تغییر خودکار DND، مجوز تغییر DND را از پایین صفحه تایید کنید",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
+            if (suppressMasterSwitchListener) return@setOnCheckedChangeListener
+            val ok = DndUtils.applySleepMode(this, enableSleep = isChecked)
+            if (!ok && isChecked) {
+                Toast.makeText(
+                    this,
+                    "برای تغییر خودکار DND، مجوز تغییر DND را از پایین صفحه تایید کنید",
+                    Toast.LENGTH_LONG
+                ).show()
             }
             DndPlusTileService.requestSync(this)
             updateStatusUi()
@@ -1218,8 +1507,57 @@ class MainActivity : AppCompatActivity() {
             prefs.edit().putBoolean(KEY_SIM1_ONLY, isChecked).apply()
         }
 
+        switchAutoVolume.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean(KEY_AUTO_RING_VOLUME, isChecked).apply()
+            layoutVolumeSliders.visibility = if (isChecked) View.VISIBLE else View.GONE
+            if (isChecked && !DndUtils.hasDndPolicyAccess(this)) {
+                Toast.makeText(
+                    this,
+                    "برای تغییر خودکار صدای زنگ گوشی، مجوز تغییر DND لازم است",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+
+        seekSleepVolume.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val pct = (progress + 10).coerceIn(10, 100)
+                tvSleepVolumeValue.text = "\${pct}%"
+                if (fromUser) {
+                    prefs.edit().putInt(KEY_SLEEP_VOLUME_PERCENT, pct).apply()
+                }
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                val pct = ((seekBar?.progress ?: 30) + 10).coerceIn(10, 100)
+                prefs.edit().putInt(KEY_SLEEP_VOLUME_PERCENT, pct).apply()
+                if (prefs.getBoolean(KEY_ENABLED, false) && prefs.getBoolean(KEY_AUTO_RING_VOLUME, true)) {
+                    DndUtils.setRingVolumePercent(this@MainActivity, pct)
+                }
+            }
+        })
+
+        seekAwakeVolume.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val pct = (progress + 10).coerceIn(10, 100)
+                tvAwakeVolumeValue.text = "\${pct}%"
+                if (fromUser) {
+                    prefs.edit().putInt(KEY_AWAKE_VOLUME_PERCENT, pct).apply()
+                }
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
         findViewById<Button>(R.id.btnAddQuickTile).setOnClickListener {
             promptAddQuickTile()
+        }
+
+        findViewById<Button>(R.id.btnPickRingtone).setOnClickListener {
+            openStandardRingtonePicker()
         }
 
         findViewById<Button>(R.id.btnPickSound).setOnClickListener {
@@ -1259,11 +1597,20 @@ class MainActivity : AppCompatActivity() {
             startActivity(intent)
         }
 
-        findViewById<LinearLayout>(R.id.rowMiuiSettings).setOnClickListener {
-            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = Uri.fromParts("package", packageName, null)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            dividerFullScreenPerm.visibility = View.VISIBLE
+            rowFullScreenPerm.visibility = View.VISIBLE
+            rowFullScreenPerm.setOnClickListener {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                    Uri.parse("package:$packageName")
+                )
+                startActivity(intent)
             }
-            startActivity(intent)
+        }
+
+        findViewById<LinearLayout>(R.id.rowMiuiSettings).setOnClickListener {
+            openMiuiOrAppDetails()
         }
 
         findViewById<TextView>(R.id.btnClearLog).setOnClickListener {
@@ -1279,9 +1626,51 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val enabled = prefs.getBoolean(KEY_ENABLED, false)
         if (switchEnable.isChecked != enabled) {
+            suppressMasterSwitchListener = true
             switchEnable.isChecked = enabled
+            suppressMasterSwitchListener = false
         }
         updateStatusUi()
+    }
+
+    private fun openStandardRingtonePicker() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val existingUriStr = prefs.getString(KEY_SOUND_URI, null)
+        val existingUri = existingUriStr?.let { Uri.parse(it) }
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+
+        val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALL)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "انتخاب زنگ هشدار")
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
+        }
+        try {
+            ringtonePickerLauncher.launch(intent)
+        } catch (_: Exception) {
+            pickAudioLauncher.launch(arrayOf("audio/*"))
+        }
+    }
+
+    private fun openMiuiOrAppDetails() {
+        val miuiIntent = Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+            setClassName(
+                "com.miui.securitycenter",
+                "com.miui.permcenter.permissions.PermissionsEditorActivity"
+            )
+            putExtra("extra_pkgname", packageName)
+        }
+        try {
+            startActivity(miuiIntent)
+            return
+        } catch (_: Exception) {
+        }
+
+        val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", packageName, null)
+        }
+        startActivity(fallback)
     }
 
     private fun promptAddQuickTile() {
@@ -1396,11 +1785,11 @@ class MainActivity : AppCompatActivity() {
 
         val hasDndPolicy = DndUtils.hasDndPolicyAccess(this)
         if (hasDndPolicy) {
-            tvPermDndPolicyStatus.text = "تغییر خودکار DND با دکمه بالای گوشی فعال است"
+            tvPermDndPolicyStatus.text = "تغییر خودکار DND و صدای زنگ فعال است"
             badgeDndPolicyPerm.text = "فعال"
             badgeDndPolicyPerm.setTextColor(Color.parseColor("#0F766E"))
         } else {
-            tvPermDndPolicyStatus.text = "برای کنترل همزمان DND گوشی لمس کنید"
+            tvPermDndPolicyStatus.text = "برای تغییر خودکار DND و صدای زنگ لمس کنید"
             badgeDndPolicyPerm.text = "نیاز به تایید"
             badgeDndPolicyPerm.setTextColor(Color.parseColor("#D97706"))
         }
@@ -1416,10 +1805,24 @@ class MainActivity : AppCompatActivity() {
             badgeOverlayPerm.setTextColor(Color.parseColor("#D97706"))
         }
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val nm = getSystemService(NotificationManager::class.java)
+            val canFullScreen = nm.canUseFullScreenIntent()
+            if (canFullScreen) {
+                tvPermFullScreenStatus.text = "نمایش تمام‌صفحه روی صفحه قفل فعال است"
+                badgeFullScreenPerm.text = "فعال"
+                badgeFullScreenPerm.setTextColor(Color.parseColor("#0F766E"))
+            } else {
+                tvPermFullScreenStatus.text = "برای روشن شدن صفحه هنگام قفل لمس کنید"
+                badgeFullScreenPerm.text = "غیرفعال"
+                badgeFullScreenPerm.setTextColor(Color.parseColor("#D97706"))
+            }
+        }
+
         val soundName = prefs.getString(KEY_SOUND_NAME, null)
         val soundUri = prefs.getString(KEY_SOUND_URI, null)
         tvSoundPath.text = when {
-            !soundName.isNullOrBlank() -> "فایل انتخابی: $soundName"
+            !soundName.isNullOrBlank() -> "صدای انتخابی: $soundName"
             !soundUri.isNullOrBlank() -> "فایل صوتی سفارشی انتخاب شده"
             else -> "صدای پیش‌فرض: res/raw/${sanitizedSound} یا آلارم سیستم"
         }
@@ -1634,7 +2037,7 @@ class MainActivity : AppCompatActivity() {
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Card 2: Alarm Sound -->
+        <!-- Card 2: Alarm Sound & Auto Volume -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -1654,7 +2057,7 @@ class MainActivity : AppCompatActivity() {
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="صدای آلارم"
+                    android:text="صدای آلارم و بلندی زنگ"
                     android:textColor="#0F172A"
                     android:textSize="15sp"
                     android:textStyle="bold" />
@@ -1670,21 +2073,30 @@ class MainActivity : AppCompatActivity() {
                     android:textColor="#64748B"
                     android:textSize="12sp" />
 
-                <LinearLayout
+                <Button
+                    android:id="@+id/btnPickRingtone"
+                    style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
+                    android:text="انتخاب صدای زنگ / آلارم (استاندارد)"
+                    android:textSize="13sp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
                     android:orientation="horizontal">
 
                     <Button
                         android:id="@+id/btnPickSound"
-                        style="@style/Widget.Material3.Button.TonalButton"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="8dp"
                         android:layout_weight="1"
-                        android:text="انتخاب فایل صوتی"
-                        android:textSize="13sp" />
+                        android:text="انتخاب فایل صوتی (MP3)"
+                        android:textSize="12sp" />
 
                     <Button
                         android:id="@+id/btnResetSound"
@@ -1692,13 +2104,128 @@ class MainActivity : AppCompatActivity() {
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="پیش‌فرض"
-                        android:textSize="13sp" />
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginVertical="14dp"
+                    android:background="#F1F5F9" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="تنظیم خودکار بلندی صدای زنگ"
+                            android:textColor="#0F172A"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="کاهش صدا هنگام روشن شدن و بازگشت پس از خاموشی"
+                            android:textColor="#64748B"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchAutoVolume"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/layoutVolumeSliders"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="#F8FAFC"
+                    android:orientation="vertical"
+                    android:padding="12dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="بلندی صدا در حالت خواب (DND Plus روشن):"
+                            android:textColor="#334155"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/tvSleepVolumeValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="40%"
+                            android:textColor="#0F766E"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <SeekBar
+                        android:id="@+id/seekSleepVolume"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:max="90"
+                        android:progress="30" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="بلندی زنگ پس از خاموش کردن:"
+                            android:textColor="#334155"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/tvAwakeVolumeValue"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="100%"
+                            android:textColor="#0F766E"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <SeekBar
+                        android:id="@+id/seekAwakeVolume"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:max="90"
+                        android:progress="90" />
                 </LinearLayout>
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="12dp"
                     android:orientation="horizontal">
 
                     <Button
@@ -1826,7 +2353,7 @@ class MainActivity : AppCompatActivity() {
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="برای عملکرد تک‌کلیکی دکمه بالا"
+                            android:text="برای عملکرد تک‌کلیکی و تغییر بلندی زنگ"
                             android:textColor="#64748B"
                             android:textSize="11sp" />
                     </LinearLayout>
@@ -1891,6 +2418,58 @@ class MainActivity : AppCompatActivity() {
                 </LinearLayout>
 
                 <View
+                    android:id="@+id/dividerFullScreenPerm"
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="#F1F5F9"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:id="@+id/rowFullScreenPerm"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingVertical="8dp"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="مجوز اعلان تمام‌صفحه (Full Screen)"
+                            android:textColor="#0F172A"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:id="@+id/tvPermFullScreenStatus"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="برای بیدار کردن صفحه قفل در اندروید ۱۴"
+                            android:textColor="#64748B"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/badgeFullScreenPerm"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="تنظیم"
+                        android:textColor="#0F766E"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
                     android:background="#F1F5F9" />
@@ -1915,7 +2494,7 @@ class MainActivity : AppCompatActivity() {
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="شروع خودکار، باتری و صفحه قفل (MIUI)"
+                            android:text="مجوزهای ویژه شیائومی (روشن شدن صفحه قفل)"
                             android:textColor="#0F172A"
                             android:textSize="13sp" />
 
@@ -1923,7 +2502,7 @@ class MainActivity : AppCompatActivity() {
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Autostart و Battery: No restrictions"
+                            android:text="Show on Lock screen و Display pop-up windows while in background را فعال کنید"
                             android:textColor="#64748B"
                             android:textSize="11sp" />
                     </LinearLayout>
@@ -2035,14 +2614,23 @@ class MainActivity : AppCompatActivity() {
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:text="مخاطب ذخیره شده نیست"
-        android:textColor="#64748B"
+        android:textColor="#94A3B8"
         android:textSize="13sp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:gravity="center"
+        android:text="برای قطع صدا کلید پاور، ولوم یا دکمه زیر را بزنید"
+        android:textColor="#64748B"
+        android:textSize="12sp" />
 
     <Button
         android:id="@+id/btnDismissAlert"
         android:layout_width="match_parent"
         android:layout_height="56dp"
-        android:layout_marginTop="40dp"
+        android:layout_marginTop="28dp"
         android:backgroundTint="#DC2626"
         android:text="قطع آلارم"
         android:textColor="#FFFFFF"

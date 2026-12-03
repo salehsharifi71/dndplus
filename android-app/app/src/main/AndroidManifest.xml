@@ -34,6 +34,7 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTop"
+            android:showForAllUsers="true"
             android:showWhenLocked="true"
             android:turnScreenOn="true" />
 

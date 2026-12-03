@@ -33,19 +33,7 @@ class DndPlusTileService : TileService() {
         val currentlyEnabled = prefs.getBoolean(MainActivity.KEY_ENABLED, false)
         val nextEnabled = !currentlyEnabled
 
-        prefs.edit().putBoolean(MainActivity.KEY_ENABLED, nextEnabled).apply()
-
-        if (nextEnabled) {
-            CallAlertService.startMonitor(applicationContext)
-        } else {
-            CallAlertService.stopMonitor(applicationContext)
-        }
-
-        val syncSystemDnd = prefs.getBoolean(MainActivity.KEY_SYNC_SYSTEM_DND, true)
-        if (syncSystemDnd) {
-            DndUtils.setSystemDnd(applicationContext, enableDnd = nextEnabled)
-        }
-
+        DndUtils.applySleepMode(applicationContext, enableSleep = nextEnabled)
         refreshTileState()
     }
 
