@@ -2645,29 +2645,27 @@ class MainActivity : AppCompatActivity() {
 </resources>
 `;
 
-  const readmeMd = `# DND Plus — Android Call Alert (جایگزین رایگان MacroDroid)
+  const readmeMd = `# DND Plus — زنگ هشدار تماس‌های ناشناس در حالت DND
 
-این پروژه به صورت کامل برای باز کردن مستقیم در **Android Studio** آماده شده است.
+اپلیکیشن رایگان و متن‌باز اندروید (اندروید ۸ به بالا) جهت زنگ زدن و روشن کردن صفحه برای تماس‌های ناشناس و Private در زمان فعال بودن Do Not Disturb.
 
-## منطق پیاده‌سازی‌شده
-- استفاده از \`BroadcastReceiver\` روی رویداد \`android.intent.action.PHONE_STATE\` به جای \`CallScreeningService\` تا تماس‌های **Private / Hidden** و شماره‌های ناشناس بدون استثنا دریافت شوند.
-- اجرای سرویس پایش دائمی \`CallAlertService\` برای دور زدن محدودیت‌های پس‌زمینه اندروید ۱۲ تا ۱۴ و MIUI.
-- بررسی وضعیت DND از طریق \`NotificationManager.currentInterruptionFilter\` و \`zen_mode\` شیائومی.
-- پخش صدا با \`MediaPlayer\` روی کانال \`AudioAttributes.USAGE_ALARM\` و روشن کردن صفحه قفل با \`PowerManager.WakeLock\` + \`FullScreenIntent\`.
+## دانلود آخرین نسخه APK از گیت‌هاب
+1. در صفحه ریپازیتوری وارد تب **Actions** شوید.
+2. آخرین اجرای موفق (**Build Android APK** با تیک سبز) را باز کنید.
+3. از بخش **Artifacts** در پایین صفحه فایل \`DndPlus-debug-apk\` را دانلود، استخراج و \`app-debug.apk\` را نصب کنید.
 
-## اضافه کردن صدای دلخواه (اختیاری)
-فایل صوتی خود (مثلاً \`${sanitizedSound}.mp3\`) را در مسیر زیر قرار دهید، یا مستقیماً از دکمه داخل برنامه انتخاب کنید:
-\`app/src/main/res/raw/${sanitizedSound}.mp3\`
+## امکانات اصلی
+- **دکمه سریع در نوار بالای گوشی (Quick Settings Tile):** بدون مصرف باتری در طول روز؛ هنگام خواب روشن و پس از بیدار شدن خاموش کنید.
+- **تنظیم خودکار صدای زنگ:** کاهش خودکار به درصد دلخواه (پیش‌فرض ۴۰٪) هنگام خواب و بازگشت به ۱۰۰٪ پس از خاموشی.
+- **پشتیبانی از شماره‌های Private / Hidden:** با \`BroadcastReceiver\` روی \`PHONE_STATE\` + دسترسی \`READ_CALL_LOG\`.
+- **قطع سریع آلارم:** با زدن کلید پاور، ولوم یا دکمه روی صفحه قفل.
+- **انتخاب استاندارد صدای زنگ:** انتخاب از زنگ‌های سیستم یا فایل‌های صوتی گوشی.
 
-## تنظیمات ضروری روی Poco X3 (MIUI / HyperOS)
-1. فعال کردن **شروع خودکار (Autostart)** در App info.
-2. قرار دادن **Battery saver** روی **No restrictions (بدون محدودیت)**.
-3. فعال کردن دسترسی **Display over other apps** و **Show on Lock screen**.
-4. اعطای هر سه دسترسی **Phone**، **Call logs** و **Contacts** هنگام اولین اجرا.
+## اضافه کردن صدای دلخواه پیش‌فرض (اختیاری)
+فایل صوتی خود (مثلاً \`${sanitizedSound}.mp3\`) را در مسیر \`app/src/main/res/raw/${sanitizedSound}.mp3\` قرار دهید یا مستقیماً از داخل برنامه انتخاب کنید.
 
-## روش ساخت فایل APK (بدون نیاز به نصب Android Studio یا با آن)
-1. **با Android Studio**: پروژه استخراج‌شده را در Android Studio باز کنید و از منوی بالا گزینه \`Build → Build Bundle(s) / APK(s) → Build APK(s)\` را بزنید.
-2. **بدون نصب Android Studio (با GitHub Actions)**: فایل‌های داخل پوشه \`DndPlusCallAlert\` را در یک ریپوی GitHub آپلود کنید؛ فایل \`.github/workflows/build-apk.yml\` به صورت خودکار فایل \`app-debug.apk\` را می‌سازد و در بخش **Actions → Artifacts** در اختیارتان قرار می‌دهد.
+## تنظیمات روی شیائومی (MIUI / HyperOS)
+از گزینه **مجوزهای ویژه شیائومی** داخل برنامه، گزینه‌های **Autostart**، **Battery: No restrictions**، **Show on Lock screen** و **Display pop-up windows while in background** را فعال کنید.
 `;
 
   const githubActionYml = `name: Build Android APK
