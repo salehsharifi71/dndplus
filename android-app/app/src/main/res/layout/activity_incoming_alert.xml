@@ -8,12 +8,13 @@
     android:padding="28dp">
 
     <TextView
+        android:id="@+id/tvAlertBadge"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:background="#1E293B"
         android:paddingHorizontal="14dp"
         android:paddingVertical="6dp"
-        android:text="تماس ورودی در حالت سکوت"
+        android:text="تماس ورودی در حالت خواب"
         android:textColor="#94A3B8"
         android:textSize="12sp" />
 
@@ -25,18 +26,21 @@
         android:gravity="center"
         android:text="شماره ناشناس"
         android:textColor="#F8FAFC"
-        android:textSize="28sp"
+        android:textSize="26sp"
         android:textStyle="bold" />
 
     <TextView
+        android:id="@+id/tvAlertCategory"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:text="مخاطب ذخیره شده نیست"
-        android:textColor="#94A3B8"
+        android:layout_marginTop="10dp"
+        android:gravity="center"
+        android:text="مطابق قوانین هشدار شما"
+        android:textColor="#38BDF8"
         android:textSize="13sp" />
 
     <TextView
+        android:id="@+id/tvDismissHint"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="16dp"

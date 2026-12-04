@@ -29,8 +29,7 @@ class DndPlusTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-        val currentlyEnabled = prefs.getBoolean(MainActivity.KEY_ENABLED, false)
+        val currentlyEnabled = AppPrefs.isEnabled(this)
         val nextEnabled = !currentlyEnabled
 
         DndUtils.applySleepMode(applicationContext, enableSleep = nextEnabled)
@@ -39,8 +38,7 @@ class DndPlusTileService : TileService() {
 
     private fun refreshTileState() {
         val tile = qsTile ?: return
-        val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-        val isEnabled = prefs.getBoolean(MainActivity.KEY_ENABLED, false)
+        val isEnabled = AppPrefs.isEnabled(this)
 
         tile.state = if (isEnabled) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.label = "DND Plus"

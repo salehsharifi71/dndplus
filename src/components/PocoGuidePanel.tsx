@@ -113,7 +113,7 @@ export function PocoGuidePanel({ mode }: { mode: 'poco' | 'comparison' }) {
 
         <div className="border border-slate-200 rounded-xl bg-white p-6 space-y-3">
           <h3 className="text-sm font-bold text-slate-900">
-            جدول نگاشت ۶ API اندرویدی به تنظیمات MacroDroid شما
+            جدول نقش ۶ API کلیدی اندروید در معماری DND Plus
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-1">
             {[

@@ -25,6 +25,23 @@ object DndUtils {
         return isStandardDnd || isMiuiZen
     }
 
+    fun isConditionMet(context: Context): Boolean {
+        val scope = AppPrefs.getDndScope(context)
+        if (scope == AppPrefs.DND_SCOPE_ALWAYS) return true
+
+        val notificationManager =
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val filter = notificationManager.currentInterruptionFilter
+
+        return when (scope) {
+            AppPrefs.DND_SCOPE_PRIORITY_ALARMS -> {
+                filter == NotificationManager.INTERRUPTION_FILTER_PRIORITY ||
+                    filter == NotificationManager.INTERRUPTION_FILTER_ALARMS
+            }
+            else -> isDndEnabled(context)
+        }
+    }
+
     fun hasDndPolicyAccess(context: Context): Boolean {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         return nm.isNotificationPolicyAccessGranted
@@ -63,18 +80,14 @@ object DndUtils {
         }
     }
 
-    /**
-     * اعمال یکپارچه حالت خواب (فعال/غیرفعال‌سازی پایش، DND و تنظیم خودکار بلندی زنگ)
-     */
     fun applySleepMode(context: Context, enableSleep: Boolean): Boolean {
         val appContext = context.applicationContext
-        val prefs = appContext.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(MainActivity.KEY_ENABLED, enableSleep).apply()
+        AppPrefs.prefs(appContext).edit().putBoolean(AppPrefs.KEY_ENABLED, enableSleep).apply()
 
-        val syncSystemDnd = prefs.getBoolean(MainActivity.KEY_SYNC_SYSTEM_DND, true)
-        val autoRingVol = prefs.getBoolean(MainActivity.KEY_AUTO_RING_VOLUME, true)
-        val sleepVolPercent = prefs.getInt(MainActivity.KEY_SLEEP_VOLUME_PERCENT, MainActivity.DEFAULT_SLEEP_VOLUME)
-        val awakeVolPercent = prefs.getInt(MainActivity.KEY_AWAKE_VOLUME_PERCENT, MainActivity.DEFAULT_AWAKE_VOLUME)
+        val syncSystemDnd = AppPrefs.isSyncSystemDnd(appContext)
+        val autoRingVol = AppPrefs.isAutoRingVolume(appContext)
+        val sleepVolPercent = AppPrefs.getSleepVolumePercent(appContext)
+        val awakeVolPercent = AppPrefs.getAwakeVolumePercent(appContext)
 
         var dndChangedOk = true
         if (enableSleep) {

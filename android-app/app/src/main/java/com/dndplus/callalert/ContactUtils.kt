@@ -7,6 +7,20 @@ import android.net.Uri
 import android.provider.ContactsContract
 import androidx.core.content.ContextCompat
 
+enum class CallerCategory(val labelFa: String) {
+    PRIVATE("شماره Private / مخفی"),
+    STARRED_CONTACT("مخاطب برگزیده"),
+    SAVED_CONTACT("مخاطب ذخیره‌شده"),
+    UNKNOWN_MOBILE("موبایل ناشناس"),
+    UNKNOWN_LANDLINE("تلفن ثابت ناشناس"),
+    UNKNOWN_SERVICE("خدماتی / بین‌الملل")
+}
+
+data class CallerClassification(
+    val category: CallerCategory,
+    val displayName: String?
+)
+
 object ContactUtils {
 
     fun isPrivateOrUnknownNumber(rawNumber: String?): Boolean {
@@ -16,33 +30,126 @@ object ContactUtils {
             normalized == "private" ||
             normalized == "private number" ||
             normalized == "restricted" ||
+            normalized == "anonymous" ||
+            normalized == "blocked" ||
+            normalized == "withheld" ||
             normalized == "-1" ||
             normalized == "-2"
     }
 
-    fun isSavedContact(context: Context, phoneNumber: String?): Boolean {
-        if (isPrivateOrUnknownNumber(phoneNumber)) return false
+    fun classifyCaller(context: Context, rawNumber: String?): CallerClassification {
+        if (isPrivateOrUnknownNumber(rawNumber)) {
+            return CallerClassification(CallerCategory.PRIVATE, null)
+        }
+
+        val contactInfo = lookupContactInfo(context, rawNumber)
+        if (contactInfo != null) {
+            val category = if (contactInfo.starred) {
+                CallerCategory.STARRED_CONTACT
+            } else {
+                CallerCategory.SAVED_CONTACT
+            }
+            return CallerClassification(category, contactInfo.name)
+        }
+
+        return CallerClassification(classifyUnknownNumber(rawNumber), null)
+    }
+
+    private data class ContactMatch(val name: String?, val starred: Boolean)
+
+    private fun lookupContactInfo(context: Context, phoneNumber: String?): ContactMatch? {
+        if (phoneNumber.isNullOrBlank()) return null
 
         val hasPermission = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.READ_CONTACTS
         ) == PackageManager.PERMISSION_GRANTED
-        if (!hasPermission) return false
+        if (!hasPermission) return null
 
         val lookupUri: Uri = Uri.withAppendedPath(
             ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
             Uri.encode(phoneNumber)
         )
 
-        val projection = arrayOf(ContactsContract.PhoneLookup._ID)
+        val projection = arrayOf(
+            ContactsContract.PhoneLookup._ID,
+            ContactsContract.PhoneLookup.DISPLAY_NAME,
+            ContactsContract.PhoneLookup.STARRED
+        )
         return try {
             context.contentResolver.query(lookupUri, projection, null, null, null)?.use { cursor ->
-                cursor.moveToFirst()
-            } ?: false
+                var found = false
+                var bestName: String? = null
+                var isStarred = false
+                while (cursor.moveToNext()) {
+                    found = true
+                    if (bestName.isNullOrBlank()) {
+                        bestName = cursor.getString(1)
+                    }
+                    if (cursor.getInt(2) == 1) {
+                        isStarred = true
+                    }
+                }
+                if (found) ContactMatch(bestName, isStarred) else null
+            }
         } catch (_: SecurityException) {
-            false
+            null
         } catch (_: Exception) {
-            false
+            null
         }
+    }
+
+    fun classifyUnknownNumber(rawNumber: String?): CallerCategory {
+        if (isPrivateOrUnknownNumber(rawNumber)) return CallerCategory.PRIVATE
+
+        val trimmed = normalizePersianDigits(rawNumber!!.trim())
+        if (trimmed.any { it.isLetter() }) {
+            return CallerCategory.UNKNOWN_SERVICE
+        }
+
+        val hasPlus = trimmed.startsWith("+")
+        val digits = trimmed.filter { it.isDigit() }
+        if (digits.isEmpty()) return CallerCategory.UNKNOWN_SERVICE
+
+        val isForeignInternational = (hasPlus && !digits.startsWith("98")) ||
+            (digits.startsWith("00") && !digits.startsWith("0098"))
+        if (isForeignInternational) {
+            return CallerCategory.UNKNOWN_SERVICE
+        }
+
+        val local = when {
+            digits.startsWith("0098") && digits.length >= 12 -> "0" + digits.substring(4)
+            digits.startsWith("98") && digits.length >= 11 -> "0" + digits.substring(2)
+            else -> digits
+        }
+
+        // موبایل ایران (09xxxxxxxxx یا 9xxxxxxxxx به‌جز کد هوشمند 909)
+        if ((local.startsWith("09") && local.length in 10..11) ||
+            (local.startsWith("9") && !local.startsWith("909") && local.length == 10)
+        ) {
+            return CallerCategory.UNKNOWN_MOBILE
+        }
+
+        // تلفن ثابت ایران (0xx... یا شماره 7/8 رقمی محلی یا 909...)
+        if ((local.startsWith("0") && local.length >= 2 && local[1] in '1'..'8' && local.length in 9..11) ||
+            (!local.startsWith("0") && !local.startsWith("1") && local.length in 7..8) ||
+            (local.startsWith("909") && local.length == 10)
+        ) {
+            return CallerCategory.UNKNOWN_LANDLINE
+        }
+
+        return CallerCategory.UNKNOWN_SERVICE
+    }
+
+    private fun normalizePersianDigits(input: String): String {
+        val sb = StringBuilder(input.length)
+        for (ch in input) {
+            when (ch) {
+                in '۰'..'۹' -> sb.append(('0'.code + (ch.code - '۰'.code)).toChar())
+                in '٠'..'٩' -> sb.append(('0'.code + (ch.code - '٠'.code)).toChar())
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
     }
 }

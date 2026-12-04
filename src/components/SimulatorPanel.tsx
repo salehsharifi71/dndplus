@@ -8,7 +8,7 @@ interface SimulatorPanelProps {
 }
 
 type DndMode = 'ALL' | 'PRIORITY' | 'ALARMS' | 'NONE';
-type CallerPreset = 'saved' | 'non_contact' | 'private' | 'duplicate_pair';
+type CallerPreset = 'saved' | 'starred' | 'non_contact_mobile' | 'non_contact_landline' | 'private' | 'duplicate_pair';
 type SimSlot = 0 | 1;
 
 interface TraceStep {
@@ -23,6 +23,8 @@ export function SimulatorPanel({ config }: SimulatorPanelProps) {
   const [callerPreset, setCallerPreset] = useState<CallerPreset>('private');
   const [simSlot, setSimSlot] = useState<SimSlot>(0);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const [allowStarred, setAllowStarred] = useState<boolean>(false);
+  const [allowLandline, setAllowLandline] = useState<boolean>(true);
 
   const [isScreenOn, setIsScreenOn] = useState<boolean>(false);
   const [isAlarmPlaying, setIsAlarmPlaying] = useState<boolean>(false);
@@ -40,7 +42,7 @@ export function SimulatorPanel({ config }: SimulatorPanelProps) {
   const evaluateCall = (
     hasExtraNumber: boolean,
     rawNumber: string | null,
-    isSaved: boolean,
+    contactStatus: 'none' | 'saved' | 'starred',
     slot: SimSlot,
     existingSession: boolean
   ): { triggered: boolean; steps: TraceStep[]; logMsg: string } => {
@@ -67,27 +69,28 @@ export function SimulatorPanel({ config }: SimulatorPanelProps) {
       passed: true,
     });
 
-    if (config.simFilter === 'sim1_only' && slot !== 0) {
+    const simBlocked =
+      (config.simFilter === 'sim1' && slot !== 0) ||
+      (config.simFilter === 'sim2' && slot !== 1);
+
+    if (simBlocked) {
       steps.push({
         step: '۲. فیلتر سیم‌کارت',
-        api: 'SubscriptionManager',
-        detail: 'تماس روی سیم‌کارت ۲ است و تنظیمات روی SIM 1 قفل شده است.',
+        api: 'SimUtils · SubscriptionManager',
+        detail: `تماس روی سیم‌کارت ${slot + 1} است و با فیلتر انتخابی (${config.simFilter}) مطابقت ندارد.`,
         passed: false,
       });
       return {
         triggered: false,
         steps,
-        logMsg: `PHONE_STATE (RINGING) [SIM ${slot + 1}] → رد شد به دلیل فیلتر سیم‌کارت ۱`,
+        logMsg: `PHONE_STATE (RINGING) [SIM ${slot + 1}] → رد شد به دلیل فیلتر سیم‌کارت`,
       };
     }
 
     steps.push({
       step: '۲. فیلتر سیم‌کارت',
-      api: 'SubscriptionManager',
-      detail:
-        config.simFilter === 'sim1_only'
-          ? 'سیم‌کارت ۱ تایید شد (مطابق MacroDroid).'
-          : `سیم‌کارت ${slot + 1} مجاز است.`,
+      api: 'SimUtils · SubscriptionManager',
+      detail: `سیم‌کارت ${slot + 1} مطابق تنظیمات کاربر مجاز است.`,
       passed: true,
     });
 
@@ -113,16 +116,18 @@ export function SimulatorPanel({ config }: SimulatorPanelProps) {
     });
 
     const dndPass =
-      config.dndScope === 'not_allow_all'
-        ? dndMode !== 'ALL'
-        : dndMode === 'PRIORITY' || dndMode === 'ALARMS';
+      config.dndScope === 'always'
+        ? true
+        : config.dndScope === 'not_allow_all'
+          ? dndMode !== 'ALL'
+          : dndMode === 'PRIORITY' || dndMode === 'ALARMS';
 
     steps.push({
-      step: '۴. بررسی وضعیت DND',
-      api: 'NotificationManager',
+      step: '۴. بررسی شرط DND',
+      api: 'DndUtils · NotificationManager',
       detail: dndPass
-        ? `حالت فعلی (${dndMode}) شرط DND را برآورده می‌کند.`
-        : `حالت فعلی (${dndMode}) با شرط DND مطابقت ندارد؛ زنگ عادی گوشی فعال است.`,
+        ? `حالت فعلی (${dndMode}) شرط فعال‌سازی (${config.dndScope}) را برآورده می‌کند.`
+        : `حالت فعلی (${dndMode}) با شرط فعال‌سازی مطابقت ندارد؛ زنگ عادی گوشی فعال است.`,
       passed: dndPass,
     });
 
@@ -130,21 +135,36 @@ export function SimulatorPanel({ config }: SimulatorPanelProps) {
       return {
         triggered: false,
         steps,
-        logMsg: `DND=${dndMode} → آلارم سفارشی اجرا نشد (گوشی در حالت سکوت نیست)`,
+        logMsg: `DND=${dndMode} → آلارم سفارشی اجرا نشد`,
       };
     }
 
     const isPrivate = rawNumber === null || rawNumber.trim() === '';
-    const shouldAlert = isPrivate || !isSaved;
+    const isLandline = rawNumber === '02188776655';
+
+    let categoryLabel = 'موبایل ناشناس';
+    let shouldAlert = true;
+
+    if (isPrivate) {
+      categoryLabel = 'شماره Private / مخفی';
+      shouldAlert = true;
+    } else if (contactStatus === 'starred') {
+      categoryLabel = 'مخاطب برگزیده (Starred)';
+      shouldAlert = allowStarred;
+    } else if (contactStatus === 'saved') {
+      categoryLabel = 'مخاطب ذخیره‌شده';
+      shouldAlert = false;
+    } else if (isLandline) {
+      categoryLabel = 'تلفن ثابت ناشناس';
+      shouldAlert = allowLandline;
+    }
 
     steps.push({
-      step: '۵. تشخیص مخاطب / Private',
-      api: 'ContactsContract',
-      detail: isPrivate
-        ? 'شماره Private / مخفی است → شرط isPrivateNumber برقرار است.'
-        : isSaved
-          ? `شماره ${rawNumber} در مخاطبین ذخیره شده است → گوشی ساکت می‌ماند.`
-          : `شماره ${rawNumber} در مخاطبین یافت نشد → تماس ناشناس است.`,
+      step: '۵. دسته‌بندی تماس‌گیرنده',
+      api: 'ContactUtils · AppPrefs',
+      detail: shouldAlert
+        ? `دسته «${categoryLabel}» در تنظیمات برای پخش آلارم فعال است.`
+        : `دسته «${categoryLabel}» در حالت خواب بی‌صدا باقی می‌ماند.`,
       passed: shouldAlert,
     });
 
@@ -152,7 +172,7 @@ export function SimulatorPanel({ config }: SimulatorPanelProps) {
       steps.push({
         step: '۶. اجرای آلارم و بیدارسازی',
         api: 'MediaPlayer · PowerManager',
-        detail: `پخش ${config.soundResourceName} با USAGE_ALARM و روشن ماندن صفحه به مدت ${config.wakeDurationSeconds} ثانیه.`,
+        detail: `پخش ${config.soundResourceName} با USAGE_ALARM و حداکثر مدت ${config.wakeDurationSeconds} ثانیه.`,
         passed: true,
       });
     }
@@ -161,8 +181,8 @@ export function SimulatorPanel({ config }: SimulatorPanelProps) {
       triggered: shouldAlert,
       steps,
       logMsg: shouldAlert
-        ? `اجرای آلارم (${rawNumber ?? 'Private Number'}) + WakeLock`
-        : `سکوت حفظ شد (مخاطب ذخیره‌شده: ${rawNumber})`,
+        ? `اجرای آلارم (${rawNumber ?? 'Private'} · ${categoryLabel})`
+        : `سکوت حفظ شد (${categoryLabel}: ${rawNumber})`,
     };
   };
 
@@ -171,15 +191,14 @@ export function SimulatorPanel({ config }: SimulatorPanelProps) {
     setBroadcastLog([]);
 
     if (callerPreset === 'duplicate_pair') {
-      // Simulate Android's real dual-broadcast behavior
-      const first = evaluateCall(false, null, false, simSlot, false);
-      const second = evaluateCall(true, '09358142210', false, simSlot, false);
-      const thirdDuplicate = evaluateCall(true, '09358142210', false, simSlot, true);
+      const first = evaluateCall(false, null, 'none', simSlot, false);
+      const second = evaluateCall(true, '09358142210', 'none', simSlot, false);
+      const thirdDuplicate = evaluateCall(true, '09358142210', 'none', simSlot, true);
 
       setBroadcastLog([first.logMsg, second.logMsg, thirdDuplicate.logMsg]);
       setTrace(second.steps);
       setCallState('RINGING');
-      setActiveCallerLabel('09358142210 (ناشناس)');
+      setActiveCallerLabel('09358142210 (موبایل ناشناس)');
       if (second.triggered) {
         setIsScreenOn(true);
         setIsAlarmPlaying(true);
@@ -196,19 +215,33 @@ export function SimulatorPanel({ config }: SimulatorPanelProps) {
         ? null
         : callerPreset === 'saved'
           ? '09123456789'
-          : '09358142210';
-    const isSaved = callerPreset === 'saved';
+          : callerPreset === 'starred'
+            ? '09121112233'
+            : callerPreset === 'non_contact_landline'
+              ? '02188776655'
+              : '09358142210';
 
-    const result = evaluateCall(true, rawNumber, isSaved, simSlot, false);
+    const contactStatus: 'none' | 'saved' | 'starred' =
+      callerPreset === 'saved'
+        ? 'saved'
+        : callerPreset === 'starred'
+          ? 'starred'
+          : 'none';
+
+    const result = evaluateCall(true, rawNumber, contactStatus, simSlot, false);
     setBroadcastLog([result.logMsg]);
     setTrace(result.steps);
     setCallState('RINGING');
     setActiveCallerLabel(
       callerPreset === 'private'
-        ? 'Private Number'
+        ? 'شماره Private / مخفی'
         : callerPreset === 'saved'
-          ? 'علی رضایی (مخاطب)'
-          : '09358142210 (ناشناس)'
+          ? 'علی رضایی (مخاطب عادی)'
+          : callerPreset === 'starred'
+            ? 'خانواده (مخاطب برگزیده)'
+            : callerPreset === 'non_contact_landline'
+              ? '02188776655 (تلفن ثابت ناشناس)'
+              : '09358142210 (موبایل ناشناس)'
     );
 
     if (result.triggered) {
@@ -242,13 +275,13 @@ export function SimulatorPanel({ config }: SimulatorPanelProps) {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-      {/* Left: Controls & MacroDroid Reference */}
+      {/* Left: Controls */}
       <div className="lg:col-span-5 border border-slate-200 rounded-xl bg-white p-5 space-y-5">
         <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200">
           <div>
-            <h2 className="text-base font-bold text-slate-900">تست زنده منطق تماس</h2>
+            <h2 className="text-base font-bold text-slate-900">تست زنده منطق فیلترینگ</h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              شبیه‌سازی رفتار دقیق BroadcastReceiver و CallStateTracker
+              شبیه‌سازی CallReceiver، دسته‌بندی مخاطب و فیلتر سیم‌کارت
             </p>
           </div>
           <button
@@ -302,14 +335,24 @@ export function SimulatorPanel({ config }: SimulatorPanelProps) {
                 desc: 'EXTRA_INCOMING_NUMBER موجود است اما مقدار آن null است',
               },
               {
-                id: 'non_contact',
-                title: 'شماره ناشناس (غیرمخاطب)',
+                id: 'non_contact_mobile',
+                title: 'موبایل ناشناس (غیرمخاطب)',
                 desc: '09358142210 — در ContactsContract یافت نمی‌شود',
               },
               {
+                id: 'non_contact_landline',
+                title: 'تلفن ثابت ناشناس',
+                desc: '02188776655 — شماره شهری ذخیره‌نشده',
+              },
+              {
+                id: 'starred',
+                title: 'مخاطب برگزیده (Starred)',
+                desc: '09121112233 — ستاره‌دار در دفترچه تلفن',
+              },
+              {
                 id: 'saved',
-                title: 'مخاطب ذخیره‌شده',
-                desc: '09123456789 — علی رضایی (در DND باید ساکت بماند)',
+                title: 'مخاطب ذخیره‌شده عادی',
+                desc: '09123456789 — علی رضایی',
               },
               {
                 id: 'duplicate_pair',
@@ -321,7 +364,7 @@ export function SimulatorPanel({ config }: SimulatorPanelProps) {
                 key={opt.id}
                 type="button"
                 onClick={() => setCallerPreset(opt.id as CallerPreset)}
-                className={`w-full text-right px-3.5 py-2.5 rounded-lg border transition-colors cursor-pointer ${
+                className={`w-full text-right px-3.5 py-2 rounded-lg border transition-colors cursor-pointer ${
                   callerPreset === opt.id
                     ? 'border-teal-700 bg-teal-50/70'
                     : 'border-slate-200 hover:bg-slate-50'
@@ -334,9 +377,31 @@ export function SimulatorPanel({ config }: SimulatorPanelProps) {
           </div>
         </div>
 
+        {/* Quick rule toggles */}
+        <div className="grid grid-cols-2 gap-2 text-xs">
+          <button
+            type="button"
+            onClick={() => setAllowLandline((v) => !v)}
+            className={`px-3 py-2 rounded-lg border text-right cursor-pointer ${
+              allowLandline ? 'border-teal-700 bg-teal-50 text-teal-900' : 'border-slate-200 text-slate-600'
+            }`}
+          >
+            آلارم ثابت ناشناس: {allowLandline ? 'روشن' : 'خاموش'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setAllowStarred((v) => !v)}
+            className={`px-3 py-2 rounded-lg border text-right cursor-pointer ${
+              allowStarred ? 'border-teal-700 bg-teal-50 text-teal-900' : 'border-slate-200 text-slate-600'
+            }`}
+          >
+            آلارم مخاطب برگزیده: {allowStarred ? 'روشن' : 'خاموش'}
+          </button>
+        </div>
+
         {/* SIM Slot */}
         <div className="space-y-2">
-          <label className="block text-xs font-semibold text-slate-700">۳. اسلات سیم‌کارت</label>
+          <label className="block text-xs font-semibold text-slate-700">۳. اسلات سیم‌کارت ورودی</label>
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -383,37 +448,10 @@ export function SimulatorPanel({ config }: SimulatorPanelProps) {
             <span>قطع / پاسخ</span>
           </button>
         </div>
-
-        {/* Reference Macro Screenshot */}
-        <div className="pt-4 border-t border-slate-200">
-          <div className="text-xs font-semibold text-slate-700 mb-2">
-            تنظیمات مرجع MacroDroid شما (dnd plus)
-          </div>
-          <div className="border border-slate-200 rounded-lg overflow-hidden bg-slate-50 flex items-center gap-3 p-2.5">
-            <img
-              src="/assets/aistudio/image_bde76c0e.png"
-              alt="تنظیمات MacroDroid dnd plus"
-              referrerPolicy="no-referrer"
-              className="w-20 h-32 object-cover rounded border border-slate-200 shrink-0"
-            />
-            <div className="text-xs text-slate-600 space-y-1.5 leading-relaxed">
-              <div>
-                <span className="font-semibold text-slate-900">Trigger:</span> Call Incoming (Non Contact, Unknown Caller · SIM 1)
-              </div>
-              <div>
-                <span className="font-semibold text-slate-900">Actions:</span> Play: Fairyland + Screen On
-              </div>
-              <div>
-                <span className="font-semibold text-slate-900">Constraint:</span> DND Not in mode: Allow All
-              </div>
-            </div>
-          </div>
-        </div>
       </div>
 
       {/* Right: Phone State Mockup & Step-by-step Execution Trace */}
       <div className="lg:col-span-7 space-y-6">
-        {/* Simulated Poco X3 Status */}
         <div
           className={`border rounded-xl p-5 transition-colors ${
             isScreenOn
@@ -436,7 +474,7 @@ export function SimulatorPanel({ config }: SimulatorPanelProps) {
               </div>
               <div>
                 <div className="text-xs opacity-75">
-                  وضعیت شبیه‌ساز Poco X3 · SIM {simSlot + 1} · DND: {dndMode}
+                  وضعیت گوشی شبیه‌سازی‌شده · SIM {simSlot + 1} · DND: {dndMode}
                 </div>
                 <div className="text-base font-bold mt-0.5">{activeCallerLabel}</div>
               </div>

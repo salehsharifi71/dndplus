@@ -60,7 +60,7 @@ export default function App() {
             {[
               { id: 'code', label: 'کد پروژه اندروید' },
               { id: 'simulator', label: 'شبیه‌ساز تماس' },
-              { id: 'poco', label: 'تنظیمات Poco X3' },
+              { id: 'poco', label: 'راهنمای دستگاه‌ها' },
               { id: 'comparison', label: 'تحلیل فنی APIها' },
             ].map((item) => {
               const isActive = activeTab === item.id;
@@ -99,7 +99,7 @@ export default function App() {
           {[
             { id: 'code', label: 'کد پروژه' },
             { id: 'simulator', label: 'شبیه‌ساز' },
-            { id: 'poco', label: 'Poco X3' },
+            { id: 'poco', label: 'تنظیمات دستگاه' },
             { id: 'comparison', label: 'مقایسه API' },
           ].map((item) => (
             <button
@@ -125,18 +125,14 @@ export default function App() {
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200">
             <div className="space-y-1 max-w-3xl">
               <h1 className="text-xl sm:text-2xl font-bold text-slate-900 [text-wrap:balance]">
-                اپلیکیشن اندروید هشدار تماس ناشناس و Private در حالت DND
+                اپلیکیشن اندروید مدیریت تماس و پیامک در حالت DND
               </h1>
               <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                جایگزین بومی و رایگان MacroDroid با استفاده از{' '}
+                ساخته شده با معماری بومی اندروید شامل{' '}
                 <span dir="ltr" className="font-mono text-xs text-slate-800">
-                  PHONE_STATE + READ_CALL_LOG
+                  PHONE_STATE + SMS_RECEIVED + ContactsContract
                 </span>{' '}
-                برای پوشش شماره‌های مخفی، بررسی دفترچه تلفن با{' '}
-                <span dir="ltr" className="font-mono text-xs text-slate-800">
-                  ContactsContract
-                </span>{' '}
-                و پخش صدای آلارم با{' '}
+                و دسترسی‌های پویا بر اساس تنظیمات کاربر به همراه پخش آلارم روی{' '}
                 <span dir="ltr" className="font-mono text-xs text-slate-800">
                   USAGE_ALARM
                 </span>
@@ -175,7 +171,7 @@ export default function App() {
 
             <div>
               <label htmlFor="dndScope" className="block text-xs font-semibold text-slate-700 mb-1.5">
-                شرط Do Not Disturb
+                شرط پیش‌فرض Do Not Disturb
               </label>
               <select
                 id="dndScope"
@@ -185,14 +181,15 @@ export default function App() {
                 }
                 className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600"
               >
-                <option value="not_allow_all">هر حالتی غیر از Allow All (مشابه MacroDroid)</option>
+                <option value="not_allow_all">هر حالتی غیر از Allow All (در حالت DND)</option>
                 <option value="priority_and_alarms">فقط Priority و Alarms (به‌جز سکوت کامل)</option>
+                <option value="always">همیشه فعال در حالت خواب (بی‌شرط)</option>
               </select>
             </div>
 
             <div>
               <label htmlFor="simFilter" className="block text-xs font-semibold text-slate-700 mb-1.5">
-                فیلتر سیم‌کارت (Poco X3)
+                فیلتر پیش‌فرض سیم‌کارت
               </label>
               <select
                 id="simFilter"
@@ -202,8 +199,9 @@ export default function App() {
                 }
                 className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600"
               >
-                <option value="sim1_only">فقط سیم‌کارت ۱ (مطابق اسکرین‌شات)</option>
-                <option value="all_sims">هر دو سیم‌کارت (SIM 1 و SIM 2)</option>
+                <option value="all">هر دو سیم‌کارت (SIM 1 و SIM 2)</option>
+                <option value="sim1">فقط سیم‌کارت ۱ (SIM 1)</option>
+                <option value="sim2">فقط سیم‌کارت ۲ (SIM 2)</option>
               </select>
             </div>
 
@@ -225,7 +223,7 @@ export default function App() {
               </div>
               <div>
                 <label htmlFor="wakeSec" className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  روشن ماندن صفحه
+                  مدت آلارم پیش‌فرض
                 </label>
                 <select
                   id="wakeSec"
@@ -238,9 +236,10 @@ export default function App() {
                   }
                   className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600 tabular-nums"
                 >
-                  <option value={10}>۱۰ ثانیه</option>
-                  <option value={15}>۱۵ ثانیه</option>
                   <option value={30}>۳۰ ثانیه</option>
+                  <option value={45}>۴۵ ثانیه</option>
+                  <option value={60}>۶۰ ثانیه</option>
+                  <option value={90}>۹۰ ثانیه</option>
                 </select>
               </div>
             </div>
@@ -265,8 +264,8 @@ export default function App() {
 
       <footer className="border-t border-slate-200 bg-white mt-8">
         <div className="max-w-[1320px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
-          <span>DND Plus Android Builder — پروژه آماده کامپایل در Android Studio</span>
-          <span>پشتیبانی از PHONE_STATE، ContactsContract، NotificationManager، MediaPlayer و PowerManager</span>
+          <span>DND Plus Android Builder — پروژه آماده کامپایل برای اندروید ۸ تا ۱۴+</span>
+          <span>پشتیبانی از مدیریت تماس، پیامک، فیلتر سیم‌کارت و دسترسی‌های پویا</span>
         </div>
       </footer>
     </div>

@@ -17,6 +17,8 @@ class IncomingAlertActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_CALLER_TEXT = "extra_caller_text"
+        const val EXTRA_BADGE_TEXT = "extra_badge_text"
+        const val EXTRA_CATEGORY_TEXT = "extra_category_text"
         const val ACTION_CLOSE_ALERT_UI = "com.dndplus.callalert.CLOSE_ALERT_UI"
 
         @Volatile
@@ -45,9 +47,7 @@ class IncomingAlertActivity : AppCompatActivity() {
         )
 
         setContentView(R.layout.activity_incoming_alert)
-
-        val caller = intent.getStringExtra(EXTRA_CALLER_TEXT) ?: "شماره ناشناس"
-        findViewById<TextView>(R.id.tvAlertCaller).text = caller
+        bindIntentData(intent)
 
         findViewById<Button>(R.id.btnDismissAlert).setOnClickListener {
             CallAlertService.stopAlert(this)
@@ -63,6 +63,23 @@ class IncomingAlertActivity : AppCompatActivity() {
         )
     }
 
+    private fun bindIntentData(intent: Intent) {
+        val caller = intent.getStringExtra(EXTRA_CALLER_TEXT) ?: "شماره ناشناس"
+        val badge = intent.getStringExtra(EXTRA_BADGE_TEXT) ?: "تماس ورودی در حالت خواب"
+        val category = intent.getStringExtra(EXTRA_CATEGORY_TEXT) ?: "مطابق قوانین هشدار شما"
+
+        findViewById<TextView>(R.id.tvAlertBadge).text = badge
+        findViewById<TextView>(R.id.tvAlertCaller).text = caller
+        findViewById<TextView>(R.id.tvAlertCategory).text = category
+
+        findViewById<TextView>(R.id.tvDismissHint).text =
+            if (AppPrefs.isHardwareKeyDismissEnabled(this)) {
+                "برای قطع صدا کلید پاور، ولوم یا دکمه زیر را بزنید"
+            } else {
+                "برای قطع صدا دکمه زیر را لمس کنید"
+            }
+    }
+
     override fun onStart() {
         super.onStart()
         isVisible = true
@@ -74,7 +91,7 @@ class IncomingAlertActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN) {
+        if (AppPrefs.isHardwareKeyDismissEnabled(this) && event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_VOLUME_UP,
                 KeyEvent.KEYCODE_VOLUME_DOWN,
@@ -91,8 +108,7 @@ class IncomingAlertActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val caller = intent.getStringExtra(EXTRA_CALLER_TEXT) ?: "شماره ناشناس"
-        findViewById<TextView>(R.id.tvAlertCaller).text = caller
+        bindIntentData(intent)
     }
 
     override fun onDestroy() {
