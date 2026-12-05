@@ -56,15 +56,6 @@ object AppPrefs {
     const val KEY_CALL_STARRED_CONTACTS = "call_alert_starred_contacts"
     const val KEY_CALL_SAVED_CONTACTS = "call_alert_saved_contacts"
 
-    // SMS rules
-    const val KEY_SMS_ENABLED = "sms_enabled"
-    const val KEY_SMS_STARRED_CONTACTS = "sms_alert_starred_contacts"
-    const val KEY_SMS_SAVED_CONTACTS = "sms_alert_saved_contacts"
-    const val KEY_SMS_UNKNOWN_MOBILE = "sms_alert_unknown_mobile"
-    const val KEY_SMS_UNKNOWN_LANDLINE = "sms_alert_unknown_landline"
-    const val KEY_SMS_UNKNOWN_SERVICE = "sms_alert_unknown_service"
-    const val KEY_SMS_ALERT_MODE = "sms_alert_mode"
-
     // Audio & Behavior
     const val KEY_SOUND_URI = "custom_sound_uri"
     const val KEY_SOUND_NAME = "custom_sound_name"
@@ -84,9 +75,6 @@ object AppPrefs {
     const val DND_SCOPE_NOT_ALLOW_ALL = "not_allow_all"
     const val DND_SCOPE_PRIORITY_ALARMS = "priority_and_alarms"
     const val DND_SCOPE_ALWAYS = "always"
-
-    const val SMS_MODE_CHIME = "chime"
-    const val SMS_MODE_ALARM = "alarm"
 
     const val DEFAULT_SLEEP_VOLUME = 40
     const val DEFAULT_AWAKE_VOLUME = 100
@@ -128,26 +116,6 @@ object AppPrefs {
         }
     }
 
-    fun isSmsEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_SMS_ENABLED, false)
-
-    fun isSmsCategoryEnabled(context: Context, category: CallerCategory): Boolean {
-        val p = prefs(context)
-        if (!p.getBoolean(KEY_SMS_ENABLED, false)) return false
-        return when (category) {
-            CallerCategory.PRIVATE -> p.getBoolean(KEY_SMS_UNKNOWN_SERVICE, false)
-            CallerCategory.UNKNOWN_MOBILE -> p.getBoolean(KEY_SMS_UNKNOWN_MOBILE, true)
-            CallerCategory.UNKNOWN_LANDLINE -> p.getBoolean(KEY_SMS_UNKNOWN_LANDLINE, false)
-            CallerCategory.UNKNOWN_SERVICE -> p.getBoolean(KEY_SMS_UNKNOWN_SERVICE, false)
-            CallerCategory.STARRED_CONTACT ->
-                p.getBoolean(KEY_SMS_STARRED_CONTACTS, true) || p.getBoolean(KEY_SMS_SAVED_CONTACTS, true)
-            CallerCategory.SAVED_CONTACT -> p.getBoolean(KEY_SMS_SAVED_CONTACTS, true)
-        }
-    }
-
-    fun getSmsAlertMode(context: Context): String =
-        prefs(context).getString(KEY_SMS_ALERT_MODE, SMS_MODE_CHIME) ?: SMS_MODE_CHIME
-
     fun isAutoRingVolume(context: Context): Boolean =
         prefs(context).getBoolean(KEY_AUTO_RING_VOLUME, true)
 
@@ -171,24 +139,15 @@ object AppPrefs {
 
     fun isContactsPermissionNeeded(context: Context): Boolean {
         val p = prefs(context)
-        val callNeedsContacts = p.getBoolean(KEY_CALL_ENABLED, true) && run {
-            val priv = p.getBoolean(KEY_CALL_PRIVATE, true)
-            val mob = p.getBoolean(KEY_CALL_UNKNOWN_MOBILE, true)
-            val land = p.getBoolean(KEY_CALL_UNKNOWN_LANDLINE, true)
-            val srv = p.getBoolean(KEY_CALL_UNKNOWN_SERVICE, true)
-            val starred = p.getBoolean(KEY_CALL_STARRED_CONTACTS, false)
-            val saved = p.getBoolean(KEY_CALL_SAVED_CONTACTS, false)
-            !(priv && mob && land && srv && starred && saved) && (priv || mob || land || srv || starred || saved)
-        }
-        val smsNeedsContacts = p.getBoolean(KEY_SMS_ENABLED, false) && run {
-            val mob = p.getBoolean(KEY_SMS_UNKNOWN_MOBILE, true)
-            val land = p.getBoolean(KEY_SMS_UNKNOWN_LANDLINE, false)
-            val srv = p.getBoolean(KEY_SMS_UNKNOWN_SERVICE, false)
-            val starred = p.getBoolean(KEY_SMS_STARRED_CONTACTS, true)
-            val saved = p.getBoolean(KEY_SMS_SAVED_CONTACTS, true)
-            !(mob && land && srv && starred && saved) && (mob || land || srv || starred || saved)
-        }
-        return callNeedsContacts || smsNeedsContacts
+        if (!p.getBoolean(KEY_CALL_ENABLED, true)) return false
+        val priv = p.getBoolean(KEY_CALL_PRIVATE, true)
+        val mob = p.getBoolean(KEY_CALL_UNKNOWN_MOBILE, true)
+        val land = p.getBoolean(KEY_CALL_UNKNOWN_LANDLINE, true)
+        val srv = p.getBoolean(KEY_CALL_UNKNOWN_SERVICE, true)
+        val starred = p.getBoolean(KEY_CALL_STARRED_CONTACTS, false)
+        val saved = p.getBoolean(KEY_CALL_SAVED_CONTACTS, false)
+        return !(priv && mob && land && srv && starred && saved) &&
+            (priv || mob || land || srv || starred || saved)
     }
 
     /**
@@ -199,9 +158,6 @@ object AppPrefs {
         if (isCallEnabled(context)) {
             list.add(Manifest.permission.READ_PHONE_STATE)
             list.add(Manifest.permission.READ_CALL_LOG)
-        }
-        if (isSmsEnabled(context)) {
-            list.add(Manifest.permission.RECEIVE_SMS)
         }
         if (isContactsPermissionNeeded(context)) {
             list.add(Manifest.permission.READ_CONTACTS)
@@ -290,14 +246,7 @@ object CallStateTracker {
     @Volatile
     private var lastTriggerTimestampMs = 0L
 
-    @Volatile
-    private var lastSmsKey = ""
-
-    @Volatile
-    private var lastSmsTimestampMs = 0L
-
     private const val DUPLICATE_WINDOW_MS = 4000L
-    private const val SMS_DUPLICATE_WINDOW_MS = 3000L
 
     @Synchronized
     fun tryStartRingingSession(): Boolean {
@@ -314,18 +263,6 @@ object CallStateTracker {
     fun resetSession() {
         isRingingSessionActive = false
         lastTriggerTimestampMs = 0L
-    }
-
-    @Synchronized
-    fun tryStartSmsSession(sender: String?, body: String): Boolean {
-        val now = System.currentTimeMillis()
-        val key = "\${sender.orEmpty()}|\${body.hashCode()}"
-        if (key == lastSmsKey && (now - lastSmsTimestampMs) < SMS_DUPLICATE_WINDOW_MS) {
-            return false
-        }
-        lastSmsKey = key
-        lastSmsTimestampMs = now
-        return true
     }
 }
 `;
@@ -719,102 +656,6 @@ class CallReceiver : BroadcastReceiver() {
 }
 `;
 
-  const smsReceiverKt = `package ${config.packageName}
-
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.provider.Telephony
-import java.util.concurrent.Executors
-
-class SmsReceiver : BroadcastReceiver() {
-
-    companion object {
-        private val executor = Executors.newSingleThreadExecutor()
-    }
-
-    override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
-        if (!AppPrefs.isEnabled(context) || !AppPrefs.isSmsEnabled(context)) return
-
-        if (!SimUtils.isMatchingSimFilter(context, intent)) {
-            val slot = SimUtils.resolveSimSlotIndex(context, intent)
-            val simLabel = if (slot != null) "سیم‌کارت \${slot + 1}" else "سیم‌کارت دیگر"
-            CallLogStore.append(context, "SMS SKIP -> $simLabel مطابق فیلتر انتخابی نبود")
-            return
-        }
-
-        val messages = try {
-            Telephony.Sms.Intents.getMessagesFromIntent(intent)
-        } catch (_: Exception) {
-            null
-        }
-        if (messages.isNullOrEmpty()) return
-
-        val sender = messages.firstOrNull()?.displayOriginatingAddress
-            ?: messages.firstOrNull()?.originatingAddress
-        val body = messages.joinToString(separator = "") { msg ->
-            msg.displayMessageBody ?: msg.messageBody ?: ""
-        }.trim()
-
-        if (!CallStateTracker.tryStartSmsSession(sender, body)) {
-            return
-        }
-
-        val pendingResult = goAsync()
-        executor.execute {
-            try {
-                handleIncomingSms(context.applicationContext, sender, body)
-            } finally {
-                pendingResult.finish()
-            }
-        }
-    }
-
-    private fun handleIncomingSms(context: Context, sender: String?, body: String) {
-        if (!DndUtils.isConditionMet(context)) {
-            CallLogStore.append(context, "SMS SKIP (\${sender ?: "ناشناس"}) -> شرط DND برقرار نبود")
-            return
-        }
-
-        val classification = ContactUtils.classifyCaller(context, sender)
-        val shouldNotify = AppPrefs.isSmsCategoryEnabled(context, classification.category)
-
-        val displaySender = when {
-            !classification.displayName.isNullOrBlank() && !sender.isNullOrBlank() ->
-                "\${classification.displayName} ($sender)"
-            !classification.displayName.isNullOrBlank() ->
-                classification.displayName
-            !sender.isNullOrBlank() ->
-                sender
-            else ->
-                "فرستنده ناشناس"
-        }
-
-        if (!shouldNotify) {
-            CallLogStore.append(context, "SMS SILENT -> $displaySender [\${classification.category.labelFa}]")
-            return
-        }
-
-        val mode = AppPrefs.getSmsAlertMode(context)
-        val isFullAlarm = mode == AppPrefs.SMS_MODE_ALARM
-        val preview = body.take(120).ifBlank { "پیامک جدید دریافت شد" }
-
-        CallLogStore.append(
-            context,
-            "SMS \${if (isFullAlarm) "ALARM" else "CHIME"} -> $displaySender [\${classification.category.labelFa}]"
-        )
-        CallAlertService.triggerSmsAlert(
-            context = context,
-            senderDisplay = displaySender,
-            categoryLabel = classification.category.labelFa,
-            preview = preview,
-            fullAlarm = isFullAlarm
-        )
-    }
-}
-`;
-
   const callAlertServiceKt = `package ${config.packageName}
 
 import android.app.Notification
@@ -844,7 +685,6 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
-import android.provider.Telephony
 import android.telephony.TelephonyManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -854,7 +694,6 @@ class CallAlertService : Service() {
     private var mediaPlayer: MediaPlayer? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var dynamicCallReceiver: CallReceiver? = null
-    private var dynamicSmsReceiver: SmsReceiver? = null
     private var alertHardwareReceiver: BroadcastReceiver? = null
     private var volumeContentObserver: ContentObserver? = null
     private var audioFocusRequest: AudioFocusRequest? = null
@@ -881,21 +720,16 @@ class CallAlertService : Service() {
         private const val OLD_ALERT_CHANNEL_ID = "dnd_plus_alert_channel"
         private const val MONITOR_CHANNEL_ID = "dnd_plus_monitor_min_v2"
         private const val ALERT_CHANNEL_ID = "dnd_plus_alert_channel_v2"
-        private const val SMS_CHANNEL_ID = "dnd_plus_sms_channel_v1"
 
         private const val MONITOR_NOTIFICATION_ID = 7070
         private const val ALERT_NOTIFICATION_ID = 7071
-        private const val SMS_NOTIFICATION_BASE_ID = 7200
 
         private const val ACTION_MONITOR = "${config.packageName}.ACTION_MONITOR"
         private const val ACTION_TRIGGER_CALL_ALERT = "${config.packageName}.ACTION_TRIGGER_CALL_ALERT"
-        private const val ACTION_TRIGGER_SMS_ALERT = "${config.packageName}.ACTION_TRIGGER_SMS_ALERT"
         private const val ACTION_STOP_ALERT = "${config.packageName}.ACTION_STOP_ALERT"
 
         private const val EXTRA_CALLER = "extra_caller"
         private const val EXTRA_CATEGORY = "extra_category"
-        private const val EXTRA_PREVIEW = "extra_preview"
-        private const val EXTRA_SMS_FULL_ALARM = "extra_sms_full_alarm"
         private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
 
         fun startMonitor(context: Context) {
@@ -930,27 +764,6 @@ class CallAlertService : Service() {
             }
         }
 
-        fun triggerSmsAlert(
-            context: Context,
-            senderDisplay: String,
-            categoryLabel: String,
-            preview: String,
-            fullAlarm: Boolean
-        ) {
-            val intent = Intent(context, CallAlertService::class.java).apply {
-                action = ACTION_TRIGGER_SMS_ALERT
-                putExtra(EXTRA_CALLER, senderDisplay)
-                putExtra(EXTRA_CATEGORY, categoryLabel)
-                putExtra(EXTRA_PREVIEW, preview)
-                putExtra(EXTRA_SMS_FULL_ALARM, fullAlarm)
-            }
-            try {
-                ContextCompat.startForegroundService(context, intent)
-            } catch (e: Exception) {
-                CallLogStore.append(context, "triggerSmsAlert error: \${e.javaClass.simpleName}")
-            }
-        }
-
         fun stopAlert(context: Context) {
             val intent = Intent(context, CallAlertService::class.java).apply {
                 action = ACTION_STOP_ALERT
@@ -967,7 +780,7 @@ class CallAlertService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannels()
-        registerDynamicReceivers()
+        registerDynamicCallReceiver()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -983,25 +796,6 @@ class CallAlertService : Service() {
                     category = category,
                     notifTitle = "هشدار تماس ($category)"
                 )
-            }
-
-            ACTION_TRIGGER_SMS_ALERT -> {
-                val sender = intent.getStringExtra(EXTRA_CALLER) ?: "فرستنده ناشناس"
-                val category = intent.getStringExtra(EXTRA_CATEGORY) ?: "پیامک مجاز"
-                val preview = intent.getStringExtra(EXTRA_PREVIEW) ?: "پیامک جدید دریافت شد"
-                val fullAlarm = intent.getBooleanExtra(EXTRA_SMS_FULL_ALARM, false)
-
-                postSmsNotification(sender, category, preview)
-                if (fullAlarm) {
-                    startFullAlarmSession(
-                        badge = "پیامک مهم در حالت خواب",
-                        caller = sender,
-                        category = "$category · $preview",
-                        notifTitle = "هشدار پیامک ($category)"
-                    )
-                } else {
-                    playSmsChimeAndPulseWake()
-                }
             }
 
             ACTION_STOP_ALERT -> {
@@ -1033,50 +827,12 @@ class CallAlertService : Service() {
             notifTitle = notifTitle,
             wakeDurationMs = maxOf(20_000L, durationMs)
         )
-        playAudio(looping = true, useCustomAlarmSound = true)
+        playAlarmAudio()
         if (AppPrefs.isAlertVibrateEnabled(this)) {
-            startVibration(loop = true)
+            startVibration()
         }
         mainHandler.removeCallbacks(autoStopAlertRunnable)
         mainHandler.postDelayed(autoStopAlertRunnable, durationMs)
-    }
-
-    private fun playSmsChimeAndPulseWake() {
-        if (isAlertActive) return
-        if (AppPrefs.isWakeScreenEnabled(this)) {
-            acquireScreenWakeLock(4500L)
-        }
-        playAudio(looping = false, useCustomAlarmSound = false)
-        if (AppPrefs.isAlertVibrateEnabled(this)) {
-            startVibration(loop = false)
-        }
-    }
-
-    private fun postSmsNotification(sender: String, category: String, preview: String) {
-        val openIntent = Intent(this, MainActivity::class.java)
-        val openPending = PendingIntent.getActivity(
-            this,
-            201,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val smsNotification = NotificationCompat.Builder(this, SMS_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.sym_action_chat)
-            .setContentTitle(sender)
-            .setContentText(preview)
-            .setSubText(category)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(preview))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setContentIntent(openPending)
-            .setAutoCancel(true)
-            .build()
-
-        val nm = getSystemService(NotificationManager::class.java)
-        val notifId = SMS_NOTIFICATION_BASE_ID + ((System.currentTimeMillis() / 1000L) % 50L).toInt()
-        nm.notify(notifId, smsNotification)
     }
 
     private fun ensureForeground() {
@@ -1092,34 +848,19 @@ class CallAlertService : Service() {
         }
     }
 
-    private fun registerDynamicReceivers() {
-        if (dynamicCallReceiver == null) {
-            val callReceiver = CallReceiver()
-            val callFilter = IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED).apply {
-                priority = IntentFilter.SYSTEM_HIGH_PRIORITY
-            }
-            ContextCompat.registerReceiver(
-                this,
-                callReceiver,
-                callFilter,
-                ContextCompat.RECEIVER_EXPORTED
-            )
-            dynamicCallReceiver = callReceiver
+    private fun registerDynamicCallReceiver() {
+        if (dynamicCallReceiver != null) return
+        val callReceiver = CallReceiver()
+        val callFilter = IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED).apply {
+            priority = IntentFilter.SYSTEM_HIGH_PRIORITY
         }
-
-        if (dynamicSmsReceiver == null) {
-            val smsReceiver = SmsReceiver()
-            val smsFilter = IntentFilter(Telephony.Sms.Intents.SMS_RECEIVED_ACTION).apply {
-                priority = IntentFilter.SYSTEM_HIGH_PRIORITY
-            }
-            ContextCompat.registerReceiver(
-                this,
-                smsReceiver,
-                smsFilter,
-                ContextCompat.RECEIVER_EXPORTED
-            )
-            dynamicSmsReceiver = smsReceiver
-        }
+        ContextCompat.registerReceiver(
+            this,
+            callReceiver,
+            callFilter,
+            ContextCompat.RECEIVER_EXPORTED
+        )
+        dynamicCallReceiver = callReceiver
     }
 
     private fun registerAlertHardwareListeners() {
@@ -1313,7 +1054,7 @@ class CallAlertService : Service() {
         }
     }
 
-    private fun playAudio(looping: Boolean, useCustomAlarmSound: Boolean) {
+    private fun playAlarmAudio() {
         stopMediaPlayer()
 
         val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -1350,34 +1091,23 @@ class CallAlertService : Service() {
         try {
             player.setAudioAttributes(alarmAttributes)
 
-            if (useCustomAlarmSound) {
-                val rawResId = resources.getIdentifier("${sanitizedSound}", "raw", packageName)
-                when {
-                    !customUriString.isNullOrBlank() -> {
-                        player.setDataSource(this, Uri.parse(customUriString))
-                    }
-                    rawResId != 0 -> {
-                        val rawUri = Uri.parse("android.resource://$packageName/$rawResId")
-                        player.setDataSource(this, rawUri)
-                    }
-                    else -> {
-                        val fallbackUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-                        player.setDataSource(this, fallbackUri)
-                    }
+            val rawResId = resources.getIdentifier("${sanitizedSound}", "raw", packageName)
+            when {
+                !customUriString.isNullOrBlank() -> {
+                    player.setDataSource(this, Uri.parse(customUriString))
                 }
-            } else {
-                val chimeUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                player.setDataSource(this, chimeUri)
+                rawResId != 0 -> {
+                    val rawUri = Uri.parse("android.resource://$packageName/$rawResId")
+                    player.setDataSource(this, rawUri)
+                }
+                else -> {
+                    val fallbackUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                    player.setDataSource(this, fallbackUri)
+                }
             }
 
-            player.isLooping = looping
-            if (!looping) {
-                player.setOnCompletionListener {
-                    stopMediaPlayer()
-                }
-            }
+            player.isLooping = true
             player.setVolume(playerVolume, playerVolume)
             player.prepare()
             player.start()
@@ -1389,7 +1119,7 @@ class CallAlertService : Service() {
     }
 
     @Suppress("DEPRECATION")
-    private fun startVibration(loop: Boolean) {
+    private fun startVibration() {
         try {
             val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
@@ -1399,13 +1129,8 @@ class CallAlertService : Service() {
             }
             if (vibrator == null || !vibrator.hasVibrator()) return
 
-            val pattern = if (loop) {
-                longArrayOf(0, 500, 400, 500)
-            } else {
-                longArrayOf(0, 180, 110, 180)
-            }
-            val repeatIndex = if (loop) 0 else -1
-            val effect = VibrationEffect.createWaveform(pattern, repeatIndex)
+            val pattern = longArrayOf(0, 500, 400, 500)
+            val effect = VibrationEffect.createWaveform(pattern, 0)
             val attrs = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ALARM)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -1482,7 +1207,7 @@ class CallAlertService : Service() {
                 "DND Plus",
                 NotificationManager.IMPORTANCE_MIN
             ).apply {
-                description = "پایش تماس و پیامک در پس‌زمینه"
+                description = "پایش تماس در پس‌زمینه"
                 setShowBadge(false)
                 enableLights(false)
                 enableVibration(false)
@@ -1502,19 +1227,6 @@ class CallAlertService : Service() {
                 setSound(null, null)
             }
             nm.createNotificationChannel(alertChannel)
-
-            val smsChannel = NotificationChannel(
-                SMS_CHANNEL_ID,
-                "اعلان پیامک مجاز در خواب",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "نمایش اعلان پیامک گروه‌های مجاز در حالت DND"
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-                enableLights(true)
-                enableVibration(false)
-                setSound(null, null)
-            }
-            nm.createNotificationChannel(smsChannel)
         }
     }
 
@@ -1548,14 +1260,6 @@ class CallAlertService : Service() {
             }
         }
         dynamicCallReceiver = null
-
-        dynamicSmsReceiver?.let {
-            try {
-                unregisterReceiver(it)
-            } catch (_: Exception) {
-            }
-        }
-        dynamicSmsReceiver = null
         super.onDestroy()
     }
 }
@@ -1842,16 +1546,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var switchCallStarred: SwitchMaterial
     private lateinit var switchCallSaved: SwitchMaterial
 
-    // SMS filters
-    private lateinit var switchSmsEnabled: SwitchMaterial
-    private lateinit var layoutSmsOptions: LinearLayout
-    private lateinit var toggleSmsMode: MaterialButtonToggleGroup
-    private lateinit var switchSmsStarred: SwitchMaterial
-    private lateinit var switchSmsSaved: SwitchMaterial
-    private lateinit var switchSmsUnknownMobile: SwitchMaterial
-    private lateinit var switchSmsUnknownLandline: SwitchMaterial
-    private lateinit var switchSmsUnknownService: SwitchMaterial
-
     // Audio & Behavior
     private lateinit var tvSoundPath: TextView
     private lateinit var switchAutoVolume: SwitchMaterial
@@ -1973,15 +1667,6 @@ class MainActivity : AppCompatActivity() {
         switchCallStarred = findViewById(R.id.switchCallStarred)
         switchCallSaved = findViewById(R.id.switchCallSaved)
 
-        switchSmsEnabled = findViewById(R.id.switchSmsEnabled)
-        layoutSmsOptions = findViewById(R.id.layoutSmsOptions)
-        toggleSmsMode = findViewById(R.id.toggleSmsMode)
-        switchSmsStarred = findViewById(R.id.switchSmsStarred)
-        switchSmsSaved = findViewById(R.id.switchSmsSaved)
-        switchSmsUnknownMobile = findViewById(R.id.switchSmsUnknownMobile)
-        switchSmsUnknownLandline = findViewById(R.id.switchSmsUnknownLandline)
-        switchSmsUnknownService = findViewById(R.id.switchSmsUnknownService)
-
         tvSoundPath = findViewById(R.id.tvSoundPath)
         switchAutoVolume = findViewById(R.id.switchAutoVolume)
         layoutVolumeSliders = findViewById(R.id.layoutVolumeSliders)
@@ -2040,18 +1725,6 @@ class MainActivity : AppCompatActivity() {
         switchCallUnknownService.isChecked = prefs.getBoolean(AppPrefs.KEY_CALL_UNKNOWN_SERVICE, true)
         switchCallStarred.isChecked = prefs.getBoolean(AppPrefs.KEY_CALL_STARRED_CONTACTS, false)
         switchCallSaved.isChecked = prefs.getBoolean(AppPrefs.KEY_CALL_SAVED_CONTACTS, false)
-
-        val smsEnabled = AppPrefs.isSmsEnabled(this)
-        switchSmsEnabled.isChecked = smsEnabled
-        layoutSmsOptions.visibility = if (smsEnabled) View.VISIBLE else View.GONE
-        toggleSmsMode.check(
-            if (AppPrefs.getSmsAlertMode(this) == AppPrefs.SMS_MODE_ALARM) R.id.btnSmsAlarm else R.id.btnSmsChime
-        )
-        switchSmsStarred.isChecked = prefs.getBoolean(AppPrefs.KEY_SMS_STARRED_CONTACTS, true)
-        switchSmsSaved.isChecked = prefs.getBoolean(AppPrefs.KEY_SMS_SAVED_CONTACTS, true)
-        switchSmsUnknownMobile.isChecked = prefs.getBoolean(AppPrefs.KEY_SMS_UNKNOWN_MOBILE, true)
-        switchSmsUnknownLandline.isChecked = prefs.getBoolean(AppPrefs.KEY_SMS_UNKNOWN_LANDLINE, false)
-        switchSmsUnknownService.isChecked = prefs.getBoolean(AppPrefs.KEY_SMS_UNKNOWN_SERVICE, false)
 
         val autoVol = AppPrefs.isAutoRingVolume(this)
         val sleepVol = AppPrefs.getSleepVolumePercent(this)
@@ -2113,6 +1786,7 @@ class MainActivity : AppCompatActivity() {
                 else -> AppPrefs.SIM_ALL
             }
             prefs.edit().putString(AppPrefs.KEY_SIM_FILTER, value).apply()
+            updateStatusUi()
         }
 
         toggleDndScope.addOnButtonCheckedListener { _, checkedId, isChecked ->
@@ -2126,7 +1800,6 @@ class MainActivity : AppCompatActivity() {
             updateDndScopeDescription(scope)
         }
 
-        // Call switches
         switchCallEnabled.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean(AppPrefs.KEY_CALL_ENABLED, isChecked).apply()
             layoutCallOptions.visibility = if (isChecked) View.VISIBLE else View.GONE
@@ -2148,34 +1821,6 @@ class MainActivity : AppCompatActivity() {
             updateStatusUi()
         }
 
-        // SMS switches
-        switchSmsEnabled.setOnCheckedChangeListener { _, isChecked ->
-            prefs.edit().putBoolean(AppPrefs.KEY_SMS_ENABLED, isChecked).apply()
-            layoutSmsOptions.visibility = if (isChecked) View.VISIBLE else View.GONE
-            if (isChecked) requestMissingPermissionsIfNeeded()
-            updateStatusUi()
-        }
-
-        toggleSmsMode.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (!isChecked) return@addOnButtonCheckedListener
-            val mode = if (checkedId == R.id.btnSmsAlarm) AppPrefs.SMS_MODE_ALARM else AppPrefs.SMS_MODE_CHIME
-            prefs.edit().putString(AppPrefs.KEY_SMS_ALERT_MODE, mode).apply()
-        }
-
-        bindPrefSwitch(switchSmsStarred, AppPrefs.KEY_SMS_STARRED_CONTACTS, checkContacts = true)
-        switchSmsSaved.setOnCheckedChangeListener { _, isChecked ->
-            prefs.edit().putBoolean(AppPrefs.KEY_SMS_SAVED_CONTACTS, isChecked).apply()
-            if (isChecked && !switchSmsStarred.isChecked) {
-                switchSmsStarred.isChecked = true
-            }
-            requestMissingPermissionsIfNeeded()
-            updateStatusUi()
-        }
-        bindPrefSwitch(switchSmsUnknownMobile, AppPrefs.KEY_SMS_UNKNOWN_MOBILE, checkContacts = true)
-        bindPrefSwitch(switchSmsUnknownLandline, AppPrefs.KEY_SMS_UNKNOWN_LANDLINE, checkContacts = true)
-        bindPrefSwitch(switchSmsUnknownService, AppPrefs.KEY_SMS_UNKNOWN_SERVICE, checkContacts = true)
-
-        // Volume & audio behavior
         switchAutoVolume.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean(AppPrefs.KEY_AUTO_RING_VOLUME, isChecked).apply()
             layoutVolumeSliders.visibility = if (isChecked) View.VISIBLE else View.GONE
@@ -2443,7 +2088,6 @@ class MainActivity : AppCompatActivity() {
         return when (permission) {
             Manifest.permission.READ_PHONE_STATE -> "وضعیت تماس"
             Manifest.permission.READ_CALL_LOG -> "گزارش تماس (تشخیص شماره)"
-            Manifest.permission.RECEIVE_SMS -> "دریافت پیامک"
             Manifest.permission.READ_CONTACTS -> "مخاطبین"
             Manifest.permission.POST_NOTIFICATIONS -> "نمایش اعلان"
             else -> permission.substringAfterLast('.')
@@ -2561,18 +2205,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun buildActiveSummary(): String {
-        val parts = mutableListOf<String>()
-        if (AppPrefs.isCallEnabled(this)) parts.add("تماس")
-        if (AppPrefs.isSmsEnabled(this)) parts.add("پیامک")
         val simText = when (AppPrefs.getSimFilter(this)) {
             AppPrefs.SIM_1_ONLY -> "سیم ۱"
             AppPrefs.SIM_2_ONLY -> "سیم ۲"
             else -> "هر دو سیم"
         }
-        return if (parts.isEmpty()) {
-            "هیچ فیلتری فعال نیست ($simText)"
+        return if (AppPrefs.isCallEnabled(this)) {
+            "پایش تماس روی $simText فعال است"
         } else {
-            "پایش \${parts.joinToString(" و ")} روی $simText"
+            "پایش تماس متوقف شده است ($simText)"
         }
     }
 }
@@ -2585,11 +2226,10 @@ class MainActivity : AppCompatActivity() {
         android:name="android.hardware.telephony"
         android:required="false" />
 
-    <!-- دسترسی‌های تماس، مخاطبین و پیامک (مطابق تنظیمات کاربر در برنامه درخواست می‌شوند) -->
+    <!-- دسترسی‌های تماس و مخاطبین (مطابق تنظیمات کاربر در برنامه درخواست می‌شوند) -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
-    <uses-permission android:name="android.permission.RECEIVE_SMS" />
 
     <!-- کنترل DND، بیدارسازی صفحه، ویبره و سرویس پس‌زمینه -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -2633,16 +2273,6 @@ class MainActivity : AppCompatActivity() {
             android:exported="true">
             <intent-filter android:priority="999">
                 <action android:name="android.intent.action.PHONE_STATE" />
-            </intent-filter>
-        </receiver>
-
-        <receiver
-            android:name=".SmsReceiver"
-            android:enabled="true"
-            android:exported="true"
-            android:permission="android.permission.BROADCAST_SMS">
-            <intent-filter android:priority="999">
-                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
             </intent-filter>
         </receiver>
 
@@ -2720,7 +2350,7 @@ class MainActivity : AppCompatActivity() {
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="مدیریت هوشمند تماس و پیامک در زمان خواب"
+                    android:text="مدیریت هوشمند تماس‌های ورودی در زمان خواب"
                     android:textColor="#64748B"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -3224,245 +2854,7 @@ class MainActivity : AppCompatActivity() {
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Card 3: SMS Filtering & Notification Rules -->
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            app:cardBackgroundColor="#FFFFFF"
-            app:cardCornerRadius="16dp"
-            app:cardElevation="0dp"
-            app:strokeColor="#E2E8F0"
-            app:strokeWidth="1dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="مدیریت پیامک‌ها (SMS)"
-                            android:textColor="#0F172A"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="اعلان پیامک گروه‌های منتخب در زمان DND (با مجوز جداگانه)"
-                            android:textColor="#64748B"
-                            android:textSize="11sp" />
-                    </LinearLayout>
-
-                    <com.google.android.material.switchmaterial.SwitchMaterial
-                        android:id="@+id/switchSmsEnabled"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/layoutSmsOptions"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:orientation="vertical">
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginBottom="10dp"
-                        android:background="#F1F5F9" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="نحوه اطلاع‌رسانی پیامک مجاز"
-                        android:textColor="#0F172A"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
-
-                    <com.google.android.material.button.MaterialButtonToggleGroup
-                        android:id="@+id/toggleSmsMode"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        app:selectionRequired="true"
-                        app:singleSelection="true">
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnSmsChime"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:paddingHorizontal="6dp"
-                            android:text="اعلان + تک‌زنگ"
-                            android:textSize="12sp" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnSmsAlarm"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:paddingHorizontal="6dp"
-                            android:text="آلارم بیدارکننده"
-                            android:textSize="12sp" />
-                    </com.google.android.material.button.MaterialButtonToggleGroup>
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginVertical="10dp"
-                        android:background="#F1F5F9" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginBottom="4dp"
-                        android:text="پیامک از چه گروه‌هایی اعلان داده شود؟"
-                        android:textColor="#334155"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:paddingVertical="3dp">
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="مخاطبین برگزیده (Starred)"
-                            android:textColor="#0F172A"
-                            android:textSize="13sp" />
-
-                        <com.google.android.material.switchmaterial.SwitchMaterial
-                            android:id="@+id/switchSmsStarred"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:paddingVertical="3dp">
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="مخاطبین ذخیره‌شده"
-                            android:textColor="#0F172A"
-                            android:textSize="13sp" />
-
-                        <com.google.android.material.switchmaterial.SwitchMaterial
-                            android:id="@+id/switchSmsSaved"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:paddingVertical="3dp">
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="موبایل‌های ناشناس (شخصی)"
-                            android:textColor="#0F172A"
-                            android:textSize="13sp" />
-
-                        <com.google.android.material.switchmaterial.SwitchMaterial
-                            android:id="@+id/switchSmsUnknownMobile"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:paddingVertical="3dp">
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="تلفن‌های ثابت ناشناس"
-                            android:textColor="#0F172A"
-                            android:textSize="13sp" />
-
-                        <com.google.android.material.switchmaterial.SwitchMaterial
-                            android:id="@+id/switchSmsUnknownLandline"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:paddingVertical="3dp">
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="سرشماره‌های خدماتی / تبلیغاتی / بانکی"
-                                android:textColor="#0F172A"
-                                android:textSize="13sp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="مثل ۳۰۰۰، ۵۰۰۰، بانک‌ها و پیامک‌های نام‌دار"
-                                android:textColor="#64748B"
-                                android:textSize="11sp" />
-                        </LinearLayout>
-
-                        <com.google.android.material.switchmaterial.SwitchMaterial
-                            android:id="@+id/switchSmsUnknownService"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
-                    </LinearLayout>
-                </LinearLayout>
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- Card 4: Alarm Sound, Volume & Alert Behavior -->
+        <!-- Card 3: Alarm Sound, Volume & Alert Behavior -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -4253,13 +3645,12 @@ kotlin.code.style=official
 android.nonTransitiveRClass=true
 `;
 
-  const readmeMd = `# DND Plus — مدیریت هوشمند تماس و پیامک در حالت DND
+  const readmeMd = `# DND Plus — مدیریت هوشمند تماس‌های ورودی در حالت DND
 
 اپلیکیشن رایگان و متن‌باز اندروید (اندروید ۸ به بالا) با تنظیمات کامل توسط کاربر:
 - انتخاب سیم‌کارت (سیم ۱، سیم ۲ یا هر دو) و شرط DND
 - تفکیک تماس‌ها (Private، موبایل ناشناس، ثابت ناشناس، خدماتی، مخاطبین برگزیده و همه مخاطبین)
-- فیلتر پیامک‌ها (SMS) در زمان خواب با امکان اعلام پیامک با تک‌زنگ یا آلارم کامل
-- درخواست دسترسی‌ها (Permissions) دقیقاً مطابق تنظیمات انتخابی شما
+- درخواست دسترسی‌ها (Permissions) دقیقاً مطابق تنظیمات انتخابی شما (بدون دسترسی حساس پیامک جهت نصب بی‌دردسر در Google Play Protect)
 - تنظیم خودکار بلندی صدای زنگ، مدت آلارم و قطع با کلید پاور یا ولوم
 
 ## دانلود آخرین نسخه APK از گیت‌هاب
@@ -4318,16 +3709,6 @@ jobs:
       content: callReceiverKt,
     },
     {
-      id: 'sms_receiver',
-      path: `app/src/main/java/${pkgPath}/SmsReceiver.kt`,
-      name: 'SmsReceiver.kt',
-      language: 'kotlin',
-      apiTag: 'BroadcastReceiver · SMS_RECEIVED',
-      summaryFa:
-        'پایش پیامک‌های ورودی در حالت خواب، بررسی فیلتر سیم‌کارت و دسته فرستنده (مخاطب برگزیده، مخاطب عادی، موبایل ناشناس، ثابت یا خدماتی) و نمایش اعلان یا آلارم.',
-      content: smsReceiverKt,
-    },
-    {
       id: 'app_prefs',
       path: `app/src/main/java/${pkgPath}/AppPrefs.kt`,
       name: 'AppPrefs.kt',
@@ -4343,7 +3724,7 @@ jobs:
       name: 'SimUtils.kt',
       language: 'kotlin',
       apiTag: 'SubscriptionManager',
-      summaryFa: 'تشخیص اسلات سیم‌کارت ۱ و ۲ برای تماس و پیامک و تطبیق با انتخاب کاربر.',
+      summaryFa: 'تشخیص اسلات سیم‌کارت ۱ و ۲ برای تماس‌های ورودی و تطبیق با انتخاب کاربر.',
       content: simUtilsKt,
     },
     {
@@ -4363,7 +3744,7 @@ jobs:
       language: 'kotlin',
       apiTag: 'MediaPlayer · Vibrator · PowerManager',
       summaryFa:
-        'سرویس پس‌زمینه برای پخش آلارم تماس یا اعلان/تک‌زنگ پیامک با مدت قابل تنظیم، ویبره، روشن شدن صفحه و قطع با کلیدهای سخت‌افزاری.',
+        'سرویس پس‌زمینه برای پخش آلارم تماس با مدت قابل تنظیم، ویبره، روشن شدن صفحه و قطع با کلیدهای سخت‌افزاری.',
       content: callAlertServiceKt,
     },
     {
@@ -4372,7 +3753,7 @@ jobs:
       name: 'IncomingAlertActivity.kt',
       language: 'kotlin',
       apiTag: 'LockScreen Wake UI',
-      summaryFa: 'صفحه بیدارکننده روی صفحه قفل با نمایش نوع هشدار (تماس/پیامک) و دسته شماره.',
+      summaryFa: 'صفحه بیدارکننده روی صفحه قفل با نمایش دسته تماس‌گیرنده و قطع با کلید پاور یا ولوم.',
       content: incomingAlertActivityKt,
     },
     {
@@ -4381,7 +3762,7 @@ jobs:
       name: 'CallStateTracker.kt',
       language: 'kotlin',
       apiTag: 'Deduplication',
-      summaryFa: 'جلوگیری از اجرای تکراری رویدادهای پشت‌سرهم تماس و پیامک.',
+      summaryFa: 'جلوگیری از اجرای تکراری رویدادهای پشت‌سرهم PHONE_STATE.',
       content: callStateTrackerKt,
     },
     {
@@ -4399,7 +3780,7 @@ jobs:
       name: 'CallLogStore.kt',
       language: 'kotlin',
       apiTag: 'Diagnostics Log',
-      summaryFa: 'ثبت گزارش آخرین رویدادهای تماس و پیامک در صفحه اصلی.',
+      summaryFa: 'ثبت گزارش آخرین رویدادهای تماس در صفحه اصلی.',
       content: callLogStoreKt,
     },
     {
@@ -4426,7 +3807,7 @@ jobs:
       name: 'MainActivity.kt',
       language: 'kotlin',
       apiTag: 'Material 3 · Settings UI · Runtime Permissions',
-      summaryFa: 'کنترل تمام تنظیمات سیم‌کارت، تماس، پیامک، صدا، مدت آلارم و دریافت هوشمند پرمیشن‌ها بر اساس گزینه‌های کاربر.',
+      summaryFa: 'کنترل تمام تنظیمات سیم‌کارت، تماس، صدا، مدت آلارم و دریافت هوشمند پرمیشن‌ها بر اساس گزینه‌های کاربر.',
       content: mainActivityKt,
     },
     {
@@ -4435,7 +3816,7 @@ jobs:
       name: 'AndroidManifest.xml',
       language: 'xml',
       apiTag: 'Permissions · Receivers · Services',
-      summaryFa: 'ثبت دسترسی‌های تماس، پیامک، مخاطبین، ویبره، دکمه Quick Settings و سرویس پس‌زمینه.',
+      summaryFa: 'ثبت دسترسی‌های تماس، مخاطبین، ویبره، دکمه Quick Settings و سرویس پس‌زمینه (بدون دسترسی حساس پیامک).',
       content: manifestXml,
     },
     {
@@ -4444,7 +3825,7 @@ jobs:
       name: 'activity_main.xml',
       language: 'xml',
       apiTag: 'UI Layout',
-      summaryFa: 'لایه کامل تنظیمات Material 3 با کارت‌های تفکیک‌شده تماس، پیامک، صدا و دسترسی‌های پویا.',
+      summaryFa: 'لایه کامل تنظیمات Material 3 با کارت‌های تفکیک‌شده تماس، صدا و دسترسی‌های پویا.',
       content: activityMainXml,
     },
     {

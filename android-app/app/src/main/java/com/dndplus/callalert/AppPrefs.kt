@@ -23,15 +23,6 @@ object AppPrefs {
     const val KEY_CALL_STARRED_CONTACTS = "call_alert_starred_contacts"
     const val KEY_CALL_SAVED_CONTACTS = "call_alert_saved_contacts"
 
-    // SMS rules
-    const val KEY_SMS_ENABLED = "sms_enabled"
-    const val KEY_SMS_STARRED_CONTACTS = "sms_alert_starred_contacts"
-    const val KEY_SMS_SAVED_CONTACTS = "sms_alert_saved_contacts"
-    const val KEY_SMS_UNKNOWN_MOBILE = "sms_alert_unknown_mobile"
-    const val KEY_SMS_UNKNOWN_LANDLINE = "sms_alert_unknown_landline"
-    const val KEY_SMS_UNKNOWN_SERVICE = "sms_alert_unknown_service"
-    const val KEY_SMS_ALERT_MODE = "sms_alert_mode"
-
     // Audio & Behavior
     const val KEY_SOUND_URI = "custom_sound_uri"
     const val KEY_SOUND_NAME = "custom_sound_name"
@@ -51,9 +42,6 @@ object AppPrefs {
     const val DND_SCOPE_NOT_ALLOW_ALL = "not_allow_all"
     const val DND_SCOPE_PRIORITY_ALARMS = "priority_and_alarms"
     const val DND_SCOPE_ALWAYS = "always"
-
-    const val SMS_MODE_CHIME = "chime"
-    const val SMS_MODE_ALARM = "alarm"
 
     const val DEFAULT_SLEEP_VOLUME = 40
     const val DEFAULT_AWAKE_VOLUME = 100
@@ -95,26 +83,6 @@ object AppPrefs {
         }
     }
 
-    fun isSmsEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_SMS_ENABLED, false)
-
-    fun isSmsCategoryEnabled(context: Context, category: CallerCategory): Boolean {
-        val p = prefs(context)
-        if (!p.getBoolean(KEY_SMS_ENABLED, false)) return false
-        return when (category) {
-            CallerCategory.PRIVATE -> p.getBoolean(KEY_SMS_UNKNOWN_SERVICE, false)
-            CallerCategory.UNKNOWN_MOBILE -> p.getBoolean(KEY_SMS_UNKNOWN_MOBILE, true)
-            CallerCategory.UNKNOWN_LANDLINE -> p.getBoolean(KEY_SMS_UNKNOWN_LANDLINE, false)
-            CallerCategory.UNKNOWN_SERVICE -> p.getBoolean(KEY_SMS_UNKNOWN_SERVICE, false)
-            CallerCategory.STARRED_CONTACT ->
-                p.getBoolean(KEY_SMS_STARRED_CONTACTS, true) || p.getBoolean(KEY_SMS_SAVED_CONTACTS, true)
-            CallerCategory.SAVED_CONTACT -> p.getBoolean(KEY_SMS_SAVED_CONTACTS, true)
-        }
-    }
-
-    fun getSmsAlertMode(context: Context): String =
-        prefs(context).getString(KEY_SMS_ALERT_MODE, SMS_MODE_CHIME) ?: SMS_MODE_CHIME
-
     fun isAutoRingVolume(context: Context): Boolean =
         prefs(context).getBoolean(KEY_AUTO_RING_VOLUME, true)
 
@@ -138,24 +106,15 @@ object AppPrefs {
 
     fun isContactsPermissionNeeded(context: Context): Boolean {
         val p = prefs(context)
-        val callNeedsContacts = p.getBoolean(KEY_CALL_ENABLED, true) && run {
-            val priv = p.getBoolean(KEY_CALL_PRIVATE, true)
-            val mob = p.getBoolean(KEY_CALL_UNKNOWN_MOBILE, true)
-            val land = p.getBoolean(KEY_CALL_UNKNOWN_LANDLINE, true)
-            val srv = p.getBoolean(KEY_CALL_UNKNOWN_SERVICE, true)
-            val starred = p.getBoolean(KEY_CALL_STARRED_CONTACTS, false)
-            val saved = p.getBoolean(KEY_CALL_SAVED_CONTACTS, false)
-            !(priv && mob && land && srv && starred && saved) && (priv || mob || land || srv || starred || saved)
-        }
-        val smsNeedsContacts = p.getBoolean(KEY_SMS_ENABLED, false) && run {
-            val mob = p.getBoolean(KEY_SMS_UNKNOWN_MOBILE, true)
-            val land = p.getBoolean(KEY_SMS_UNKNOWN_LANDLINE, false)
-            val srv = p.getBoolean(KEY_SMS_UNKNOWN_SERVICE, false)
-            val starred = p.getBoolean(KEY_SMS_STARRED_CONTACTS, true)
-            val saved = p.getBoolean(KEY_SMS_SAVED_CONTACTS, true)
-            !(mob && land && srv && starred && saved) && (mob || land || srv || starred || saved)
-        }
-        return callNeedsContacts || smsNeedsContacts
+        if (!p.getBoolean(KEY_CALL_ENABLED, true)) return false
+        val priv = p.getBoolean(KEY_CALL_PRIVATE, true)
+        val mob = p.getBoolean(KEY_CALL_UNKNOWN_MOBILE, true)
+        val land = p.getBoolean(KEY_CALL_UNKNOWN_LANDLINE, true)
+        val srv = p.getBoolean(KEY_CALL_UNKNOWN_SERVICE, true)
+        val starred = p.getBoolean(KEY_CALL_STARRED_CONTACTS, false)
+        val saved = p.getBoolean(KEY_CALL_SAVED_CONTACTS, false)
+        return !(priv && mob && land && srv && starred && saved) &&
+            (priv || mob || land || srv || starred || saved)
     }
 
     /**
@@ -166,9 +125,6 @@ object AppPrefs {
         if (isCallEnabled(context)) {
             list.add(Manifest.permission.READ_PHONE_STATE)
             list.add(Manifest.permission.READ_CALL_LOG)
-        }
-        if (isSmsEnabled(context)) {
-            list.add(Manifest.permission.RECEIVE_SMS)
         }
         if (isContactsPermissionNeeded(context)) {
             list.add(Manifest.permission.READ_CONTACTS)

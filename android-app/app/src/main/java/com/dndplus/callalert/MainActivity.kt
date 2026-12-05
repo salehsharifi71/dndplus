@@ -50,16 +50,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var switchCallStarred: SwitchMaterial
     private lateinit var switchCallSaved: SwitchMaterial
 
-    // SMS filters
-    private lateinit var switchSmsEnabled: SwitchMaterial
-    private lateinit var layoutSmsOptions: LinearLayout
-    private lateinit var toggleSmsMode: MaterialButtonToggleGroup
-    private lateinit var switchSmsStarred: SwitchMaterial
-    private lateinit var switchSmsSaved: SwitchMaterial
-    private lateinit var switchSmsUnknownMobile: SwitchMaterial
-    private lateinit var switchSmsUnknownLandline: SwitchMaterial
-    private lateinit var switchSmsUnknownService: SwitchMaterial
-
     // Audio & Behavior
     private lateinit var tvSoundPath: TextView
     private lateinit var switchAutoVolume: SwitchMaterial
@@ -181,15 +171,6 @@ class MainActivity : AppCompatActivity() {
         switchCallStarred = findViewById(R.id.switchCallStarred)
         switchCallSaved = findViewById(R.id.switchCallSaved)
 
-        switchSmsEnabled = findViewById(R.id.switchSmsEnabled)
-        layoutSmsOptions = findViewById(R.id.layoutSmsOptions)
-        toggleSmsMode = findViewById(R.id.toggleSmsMode)
-        switchSmsStarred = findViewById(R.id.switchSmsStarred)
-        switchSmsSaved = findViewById(R.id.switchSmsSaved)
-        switchSmsUnknownMobile = findViewById(R.id.switchSmsUnknownMobile)
-        switchSmsUnknownLandline = findViewById(R.id.switchSmsUnknownLandline)
-        switchSmsUnknownService = findViewById(R.id.switchSmsUnknownService)
-
         tvSoundPath = findViewById(R.id.tvSoundPath)
         switchAutoVolume = findViewById(R.id.switchAutoVolume)
         layoutVolumeSliders = findViewById(R.id.layoutVolumeSliders)
@@ -248,18 +229,6 @@ class MainActivity : AppCompatActivity() {
         switchCallUnknownService.isChecked = prefs.getBoolean(AppPrefs.KEY_CALL_UNKNOWN_SERVICE, true)
         switchCallStarred.isChecked = prefs.getBoolean(AppPrefs.KEY_CALL_STARRED_CONTACTS, false)
         switchCallSaved.isChecked = prefs.getBoolean(AppPrefs.KEY_CALL_SAVED_CONTACTS, false)
-
-        val smsEnabled = AppPrefs.isSmsEnabled(this)
-        switchSmsEnabled.isChecked = smsEnabled
-        layoutSmsOptions.visibility = if (smsEnabled) View.VISIBLE else View.GONE
-        toggleSmsMode.check(
-            if (AppPrefs.getSmsAlertMode(this) == AppPrefs.SMS_MODE_ALARM) R.id.btnSmsAlarm else R.id.btnSmsChime
-        )
-        switchSmsStarred.isChecked = prefs.getBoolean(AppPrefs.KEY_SMS_STARRED_CONTACTS, true)
-        switchSmsSaved.isChecked = prefs.getBoolean(AppPrefs.KEY_SMS_SAVED_CONTACTS, true)
-        switchSmsUnknownMobile.isChecked = prefs.getBoolean(AppPrefs.KEY_SMS_UNKNOWN_MOBILE, true)
-        switchSmsUnknownLandline.isChecked = prefs.getBoolean(AppPrefs.KEY_SMS_UNKNOWN_LANDLINE, false)
-        switchSmsUnknownService.isChecked = prefs.getBoolean(AppPrefs.KEY_SMS_UNKNOWN_SERVICE, false)
 
         val autoVol = AppPrefs.isAutoRingVolume(this)
         val sleepVol = AppPrefs.getSleepVolumePercent(this)
@@ -321,6 +290,7 @@ class MainActivity : AppCompatActivity() {
                 else -> AppPrefs.SIM_ALL
             }
             prefs.edit().putString(AppPrefs.KEY_SIM_FILTER, value).apply()
+            updateStatusUi()
         }
 
         toggleDndScope.addOnButtonCheckedListener { _, checkedId, isChecked ->
@@ -334,7 +304,6 @@ class MainActivity : AppCompatActivity() {
             updateDndScopeDescription(scope)
         }
 
-        // Call switches
         switchCallEnabled.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean(AppPrefs.KEY_CALL_ENABLED, isChecked).apply()
             layoutCallOptions.visibility = if (isChecked) View.VISIBLE else View.GONE
@@ -356,34 +325,6 @@ class MainActivity : AppCompatActivity() {
             updateStatusUi()
         }
 
-        // SMS switches
-        switchSmsEnabled.setOnCheckedChangeListener { _, isChecked ->
-            prefs.edit().putBoolean(AppPrefs.KEY_SMS_ENABLED, isChecked).apply()
-            layoutSmsOptions.visibility = if (isChecked) View.VISIBLE else View.GONE
-            if (isChecked) requestMissingPermissionsIfNeeded()
-            updateStatusUi()
-        }
-
-        toggleSmsMode.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (!isChecked) return@addOnButtonCheckedListener
-            val mode = if (checkedId == R.id.btnSmsAlarm) AppPrefs.SMS_MODE_ALARM else AppPrefs.SMS_MODE_CHIME
-            prefs.edit().putString(AppPrefs.KEY_SMS_ALERT_MODE, mode).apply()
-        }
-
-        bindPrefSwitch(switchSmsStarred, AppPrefs.KEY_SMS_STARRED_CONTACTS, checkContacts = true)
-        switchSmsSaved.setOnCheckedChangeListener { _, isChecked ->
-            prefs.edit().putBoolean(AppPrefs.KEY_SMS_SAVED_CONTACTS, isChecked).apply()
-            if (isChecked && !switchSmsStarred.isChecked) {
-                switchSmsStarred.isChecked = true
-            }
-            requestMissingPermissionsIfNeeded()
-            updateStatusUi()
-        }
-        bindPrefSwitch(switchSmsUnknownMobile, AppPrefs.KEY_SMS_UNKNOWN_MOBILE, checkContacts = true)
-        bindPrefSwitch(switchSmsUnknownLandline, AppPrefs.KEY_SMS_UNKNOWN_LANDLINE, checkContacts = true)
-        bindPrefSwitch(switchSmsUnknownService, AppPrefs.KEY_SMS_UNKNOWN_SERVICE, checkContacts = true)
-
-        // Volume & audio behavior
         switchAutoVolume.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean(AppPrefs.KEY_AUTO_RING_VOLUME, isChecked).apply()
             layoutVolumeSliders.visibility = if (isChecked) View.VISIBLE else View.GONE
@@ -651,7 +592,6 @@ class MainActivity : AppCompatActivity() {
         return when (permission) {
             Manifest.permission.READ_PHONE_STATE -> "وضعیت تماس"
             Manifest.permission.READ_CALL_LOG -> "گزارش تماس (تشخیص شماره)"
-            Manifest.permission.RECEIVE_SMS -> "دریافت پیامک"
             Manifest.permission.READ_CONTACTS -> "مخاطبین"
             Manifest.permission.POST_NOTIFICATIONS -> "نمایش اعلان"
             else -> permission.substringAfterLast('.')
@@ -769,18 +709,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun buildActiveSummary(): String {
-        val parts = mutableListOf<String>()
-        if (AppPrefs.isCallEnabled(this)) parts.add("تماس")
-        if (AppPrefs.isSmsEnabled(this)) parts.add("پیامک")
         val simText = when (AppPrefs.getSimFilter(this)) {
             AppPrefs.SIM_1_ONLY -> "سیم ۱"
             AppPrefs.SIM_2_ONLY -> "سیم ۲"
             else -> "هر دو سیم"
         }
-        return if (parts.isEmpty()) {
-            "هیچ فیلتری فعال نیست ($simText)"
+        return if (AppPrefs.isCallEnabled(this)) {
+            "پایش تماس روی $simText فعال است"
         } else {
-            "پایش ${parts.joinToString(" و ")} روی $simText"
+            "پایش تماس متوقف شده است ($simText)"
         }
     }
 }

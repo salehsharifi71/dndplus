@@ -1,8 +1,10 @@
-# DND Plus — مدیریت هوشمند تماس و پیامک در زمان خواب و DND
+# DND Plus — مدیریت هوشمند تماس‌های ورودی در زمان خواب و DND
 
-یک اپلیکیشن اندرویدی رایگان، سبک و متن‌باز برای مدیریت کامل تماس‌های ورودی و پیامک‌ها هنگام خواب یا در وضعیت **مزاحم‌نشوید (Do Not Disturb)**.
+یک اپلیکیشن اندرویدی رایگان، سبک و متن‌باز برای مدیریت کامل تماس‌های ورودی هنگام خواب یا در وضعیت **مزاحم‌نشوید (Do Not Disturb)**.
 
-تمام قوانین برنامه — از انتخاب سیم‌کارت و شرط DND گرفته تا گروه‌های مجاز تماس و پیامک، صدای آلارم، بلندی زنگ و مدت پخش — مستقیماً از داخل برنامه توسط کاربر قابل شخصی‌سازی هستند و **دسترسی‌ها (Permissions) دقیقاً بر اساس گزینه‌های فعال‌شده توسط شما درخواست می‌شوند.**
+تمام قوانین برنامه — از انتخاب سیم‌کارت و شرط DND گرفته تا گروه‌های مجاز تماس، صدای آلارم، بلندی زنگ و مدت پخش — مستقیماً از داخل برنامه توسط کاربر قابل شخصی‌سازی هستند و **دسترسی‌ها (Permissions) دقیقاً بر اساس گزینه‌های فعال‌شده توسط شما درخواست می‌شوند.**
+
+> **نکته امنیتی و نصب آسان:** برای جلوگیری از مسدودسازی نصب توسط **Google Play Protect** هنگام نصب مستقیم APK، این برنامه هیچ دسترسی حساسی به پیامک (`RECEIVE_SMS` / `READ_SMS`)، دسترسی‌پذیری یا خواندن اعلان‌ها درخواست نمی‌کند. *(برای استثنای پیامک‌های مهم در زمان خواب می‌توانید از بخش تنظیمات بومی اندروید: `Settings → Do Not Disturb → People → Messages` استفاده کنید.)*
 
 ---
 
@@ -35,20 +37,12 @@
 - **مخاطبین برگزیده (Starred):** اگر بخواهید فقط مخاطبین ستاره‌دار در حالت خواب زنگ بخورند
 - **همه مخاطبین ذخیره‌شده:** قابل روشن/خاموش کردن (به‌صورت پیش‌فرض خاموش تا مخاطبین عادی مزاحم خواب نشوند)
 
-### ۳. مدیریت پیامک‌ها (SMS) در زمان خواب
-بخش اختصاصی **مدیریت پیامک‌ها** (قابل روشن/خاموش کردن مستقل، پیش‌فرض خاموش):
-- انتخاب گروه‌های مجاز فرستنده: **مخاطبین برگزیده**، **مخاطبین ذخیره‌شده**، **موبایل‌های ناشناس**، **تلفن‌های ثابت ناشناس** و **سرشماره‌های بانکی / خدماتی / کد تایید**.
-- دو سبک اطلاع‌رسانی دلخواه:
-  - **اعلان + تک‌زنگ:** نمایش اعلان پیامک روی صفحه قفل با یک تک‌زنگ ملایم و لرزش کوتاه.
-  - **آلارم بیدارکننده:** روشن کردن صفحه و پخش آلارم کامل تا زمان توقف.
-
-### ۴. دسترسی‌های هوشمند بر اساس تنظیمات شما (Settings-Driven Permissions)
+### ۳. دسترسی‌های هوشمند بر اساس تنظیمات شما (Settings-Driven Permissions)
 برنامه هیچ مجوزی را بی‌دلیل درخواست نمی‌کند؛ لیست دسترسی‌های مورد نیاز به‌صورت لحظه‌ای بر اساس گزینه‌های انتخابی شما محاسبه می‌شود:
-- مجوز **دریافت پیامک (`RECEIVE_SMS`)** فقط زمانی درخواست می‌شود که بخش مدیریت پیامک را روشن کنید.
 - مجوز **تماس و گزارش تماس (`READ_PHONE_STATE` / `READ_CALL_LOG`)** فقط در صورت فعال بودن پایش تماس درخواست می‌شود.
 - مجوز **مخاطبین (`READ_CONTACTS`)** تنها زمانی لازم است که قوانین شما نیاز به تفکیک مخاطب از شماره ناشناس داشته باشد.
 
-### ۵. صدا، ولوم خودکار و دکمه‌های سخت‌افزاری
+### ۴. صدا، ولوم خودکار و دکمه‌های سخت‌افزاری
 - **انتخاب استاندارد صدای آلارم:** انتخاب از زنگ‌های سیستم اندروید/شیائومی یا انتخاب مستقیم فایل صوتی (MP3).
 - **تنظیم خودکار بلندی صدای زنگ:** کاهش خودکار صدا هنگام شروع خواب (مثلاً **۴۰٪**) و بازگشت خودکار به مقدار دلخواه (مثلاً **۱۰۰٪**) پس از خاموش کردن.
 - **مدت زمان آلارم قابل تنظیم:** بین **۱۰ تا ۱۲۰ ثانیه**.
@@ -59,7 +53,7 @@
 
 ## 📱 راهنمای راه‌اندازی اولیه روی گوشی
 
-1. برنامه را باز کرده و قوانین **سیم‌کارت**، **تماس** و در صورت نیاز **پیامک** را مطابق سلیقه خود تنظیم کنید (دسترسی‌های لازم هنگام فعال‌سازی هر بخش به‌صورت خودکار درخواست می‌شوند).
+1. برنامه را باز کرده و قوانین **سیم‌کارت** و **تماس** را مطابق سلیقه خود تنظیم کنید (دسترسی‌های لازم به‌صورت خودکار درخواست می‌شوند).
 2. در بخش دسترسی‌ها، **اجازه تغییر خودکار DND** را تایید کنید تا دکمه سریع بالای گوشی و تغییر خودکار بلندی صدا کار کنند.
 3. مجوز **نمایش روی برنامه‌های دیگر (Overlay)** (و در اندروید ۱۴+ مجوز **اعلان تمام‌صفحه / Full Screen**) را فعال کنید تا صفحه در حالت قفل روشن شود.
 4. دکمه **«افزودن دکمه DND Plus به منوی کشویی بالای گوشی»** را بزنید تا از نوار ابزار بالای گوشی به آن دسترسی داشته باشید.
@@ -90,11 +84,10 @@ gradle assembleDebug
 
 ## English Overview
 
-**DND Plus** is a free, open-source native Android app (`minSdk 26` / Android 8.0+, `targetSdk 34` / Android 14+) that gives you full control over incoming calls and SMS alerts while sleeping or in Do Not Disturb mode.
+**DND Plus** is a free, open-source native Android app (`minSdk 26` / Android 8.0+, `targetSdk 34` / Android 14+) that gives you granular control over incoming call alerts while sleeping or in Do Not Disturb mode—without requesting Play Protect-blocked SMS/Accessibility permissions.
 
 - **Configurable SIM & DND scope:** Filter by **SIM 1**, **SIM 2**, or **Both SIMs**, and choose whether rules apply while DND is on, Priority/Alarms only, or always when Sleep Mode is enabled.
 - **Granular call filtering:** Independently allow alarms + screen wake for **Private/Hidden**, **Unknown Mobile**, **Unknown Landline**, **Service/International**, **Starred Contacts**, or **Saved Contacts**.
-- **SMS filtering & alerts:** Optionally monitor incoming SMS during sleep for selected sender groups with either a gentle **notification + chime** or a **full waking alarm**.
-- **Settings-driven runtime permissions:** Permissions such as `RECEIVE_SMS`, `READ_PHONE_STATE`, `READ_CALL_LOG`, and `READ_CONTACTS` are computed and requested dynamically based strictly on the rules you enable.
+- **Settings-driven runtime permissions:** Permissions such as `READ_PHONE_STATE`, `READ_CALL_LOG`, and `READ_CONTACTS` are computed and requested dynamically based on the rules you enable (with no `RECEIVE_SMS` so sideloading installs cleanly under Google Play Protect).
 - **Quick Settings Tile & hardware controls:** Toggle Sleep Mode, system DND, and automatic ring-volume lowering (`sleep %` ↔ `awake %`) with one tap from the Quick Settings shade, customize alarm duration (`10–120s`), vibration, screen wake, and dismiss alarms using the **Power** or **Volume** keys.
 - **Download APK:** Open the **[Actions](../../actions)** tab, select the latest green **Build Android APK** run, and download **`DndPlus-debug-apk`** from **Artifacts**.

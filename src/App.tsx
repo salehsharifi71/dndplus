@@ -125,12 +125,12 @@ export default function App() {
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-200">
             <div className="space-y-1 max-w-3xl">
               <h1 className="text-xl sm:text-2xl font-bold text-slate-900 [text-wrap:balance]">
-                اپلیکیشن اندروید مدیریت تماس و پیامک در حالت DND
+                اپلیکیشن اندروید مدیریت تماس‌های ورودی در حالت DND
               </h1>
               <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
                 ساخته شده با معماری بومی اندروید شامل{' '}
                 <span dir="ltr" className="font-mono text-xs text-slate-800">
-                  PHONE_STATE + SMS_RECEIVED + ContactsContract
+                  PHONE_STATE + READ_CALL_LOG + ContactsContract
                 </span>{' '}
                 و دسترسی‌های پویا بر اساس تنظیمات کاربر به همراه پخش آلارم روی{' '}
                 <span dir="ltr" className="font-mono text-xs text-slate-800">
@@ -265,7 +265,7 @@ export default function App() {
       <footer className="border-t border-slate-200 bg-white mt-8">
         <div className="max-w-[1320px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
           <span>DND Plus Android Builder — پروژه آماده کامپایل برای اندروید ۸ تا ۱۴+</span>
-          <span>پشتیبانی از مدیریت تماس، پیامک، فیلتر سیم‌کارت و دسترسی‌های پویا</span>
+          <span>پشتیبانی از مدیریت تماس‌های ورودی، فیلتر سیم‌کارت و دسترسی‌های پویا</span>
         </div>
       </footer>
     </div>
