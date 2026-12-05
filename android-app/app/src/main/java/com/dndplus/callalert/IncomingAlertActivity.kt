@@ -31,7 +31,12 @@ class IncomingAlertActivity : AppCompatActivity() {
         }
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleHelper.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        LocaleHelper.applySavedTheme(this)
         super.onCreate(savedInstanceState)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -49,7 +54,10 @@ class IncomingAlertActivity : AppCompatActivity() {
         setContentView(R.layout.activity_incoming_alert)
         bindIntentData(intent)
 
-        findViewById<Button>(R.id.btnDismissAlert).setOnClickListener {
+        val btnDismiss = findViewById<Button>(R.id.btnDismissAlert)
+        val isEn = AppPrefs.getAppLanguage(this) == AppPrefs.LANG_EN
+        btnDismiss.text = if (isEn) "Dismiss Alarm" else "قطع آلارم"
+        btnDismiss.setOnClickListener {
             CallAlertService.stopAlert(this)
             finish()
         }
@@ -64,19 +72,25 @@ class IncomingAlertActivity : AppCompatActivity() {
     }
 
     private fun bindIntentData(intent: Intent) {
-        val caller = intent.getStringExtra(EXTRA_CALLER_TEXT) ?: "شماره ناشناس"
-        val badge = intent.getStringExtra(EXTRA_BADGE_TEXT) ?: "تماس ورودی در حالت خواب"
-        val category = intent.getStringExtra(EXTRA_CATEGORY_TEXT) ?: "مطابق قوانین هشدار شما"
+        val isEn = AppPrefs.getAppLanguage(this) == AppPrefs.LANG_EN
+        val caller = intent.getStringExtra(EXTRA_CALLER_TEXT) ?: if (isEn) "Unknown Number" else "شماره ناشناس"
+        val badge = intent.getStringExtra(EXTRA_BADGE_TEXT) ?: if (isEn) "Incoming Call in Sleep Mode" else "تماس ورودی در حالت خواب"
+        val category = intent.getStringExtra(EXTRA_CATEGORY_TEXT) ?: if (isEn) "Alert Rule Matched" else "مطابق قوانین هشدار شما"
 
         findViewById<TextView>(R.id.tvAlertBadge).text = badge
         findViewById<TextView>(R.id.tvAlertCaller).text = caller
         findViewById<TextView>(R.id.tvAlertCategory).text = category
 
         findViewById<TextView>(R.id.tvDismissHint).text =
-            if (AppPrefs.isHardwareKeyDismissEnabled(this)) {
-                "برای قطع صدا کلید پاور، ولوم یا دکمه زیر را بزنید"
-            } else {
-                "برای قطع صدا دکمه زیر را لمس کنید"
+            when {
+                AppPrefs.isHardwareKeyDismissEnabled(this) && isEn ->
+                    "Press Power, Volume keys, or button below to dismiss"
+                AppPrefs.isHardwareKeyDismissEnabled(this) ->
+                    "برای قطع صدا کلید پاور، ولوم یا دکمه زیر را بزنید"
+                isEn ->
+                    "Tap the button below to dismiss"
+                else ->
+                    "برای قطع صدا دکمه زیر را لمس کنید"
             }
     }
 

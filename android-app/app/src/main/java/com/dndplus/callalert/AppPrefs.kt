@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
+import java.util.Calendar
 
 object AppPrefs {
     const val PREFS_NAME = "dnd_plus_prefs"
@@ -23,16 +24,39 @@ object AppPrefs {
     const val KEY_CALL_STARRED_CONTACTS = "call_alert_starred_contacts"
     const val KEY_CALL_SAVED_CONTACTS = "call_alert_saved_contacts"
 
-    // Audio & Behavior
+    // Feature 1: Repeat caller bypass
+    const val KEY_REPEAT_BYPASS_ENABLED = "repeat_bypass_enabled"
+    const val KEY_REPEAT_WINDOW_MIN = "repeat_window_min"
+
+    // Feature 2: Sleep timer & nightly schedule
+    const val KEY_SLEEP_TIMER_END_MS = "sleep_timer_end_ms"
+    const val KEY_SCHEDULE_ENABLED = "schedule_enabled"
+    const val KEY_SCHEDULE_START_MIN = "schedule_start_min"
+    const val KEY_SCHEDULE_END_MIN = "schedule_end_min"
+    const val KEY_SCHEDULE_DAYS = "schedule_days"
+
+    // Feature 3: Dark theme & language
+    const val KEY_THEME_MODE = "theme_mode"
+    const val KEY_APP_LANG = "app_lang"
+
+    // Feature 4: Ascending fade-in & audio/behavior
     const val KEY_SOUND_URI = "custom_sound_uri"
     const val KEY_SOUND_NAME = "custom_sound_name"
     const val KEY_AUTO_RING_VOLUME = "auto_ring_volume"
     const val KEY_SLEEP_VOLUME_PERCENT = "sleep_volume_percent"
     const val KEY_AWAKE_VOLUME_PERCENT = "awake_volume_percent"
+    const val KEY_FADE_IN_ENABLED = "fade_in_enabled"
     const val KEY_ALARM_DURATION_SEC = "alarm_duration_sec"
     const val KEY_WAKE_SCREEN = "wake_screen"
     const val KEY_ALERT_VIBRATE = "alert_vibrate"
     const val KEY_HARDWARE_KEY_DISMISS = "hardware_key_dismiss"
+
+    // Feature 5: Profiles
+    const val KEY_ACTIVE_PROFILE = "active_profile"
+
+    // Feature 6: VIP whitelist & muted blocklist
+    const val KEY_VIP_NUMBERS = "vip_numbers"
+    const val KEY_MUTED_NUMBERS = "muted_numbers"
 
     // Enumerations
     const val SIM_ALL = "all"
@@ -43,9 +67,26 @@ object AppPrefs {
     const val DND_SCOPE_PRIORITY_ALARMS = "priority_and_alarms"
     const val DND_SCOPE_ALWAYS = "always"
 
+    const val THEME_SYSTEM = "system"
+    const val THEME_LIGHT = "light"
+    const val THEME_DARK = "dark"
+
+    const val LANG_FA = "fa"
+    const val LANG_EN = "en"
+    const val LANG_AUTO = "auto"
+
+    const val PROFILE_NIGHT = "night"
+    const val PROFILE_NAP = "nap"
+    const val PROFILE_MEETING = "meeting"
+    const val PROFILE_CUSTOM = "custom"
+
     const val DEFAULT_SLEEP_VOLUME = 40
     const val DEFAULT_AWAKE_VOLUME = 100
     const val DEFAULT_ALARM_DURATION_SEC = 45
+    const val DEFAULT_REPEAT_WINDOW_MIN = 5
+    const val DEFAULT_SCHEDULE_START_MIN = 23 * 60 + 30
+    const val DEFAULT_SCHEDULE_END_MIN = 7 * 60
+    const val DEFAULT_SCHEDULE_DAYS = "1,2,3,4,5,6,7"
 
     fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -83,6 +124,49 @@ object AppPrefs {
         }
     }
 
+    fun isRepeatBypassEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_REPEAT_BYPASS_ENABLED, true)
+
+    fun getRepeatWindowMinutes(context: Context): Int =
+        prefs(context).getInt(KEY_REPEAT_WINDOW_MIN, DEFAULT_REPEAT_WINDOW_MIN).coerceIn(1, 30)
+
+    fun getSleepTimerEndMs(context: Context): Long =
+        prefs(context).getLong(KEY_SLEEP_TIMER_END_MS, 0L)
+
+    fun setSleepTimerEndMs(context: Context, endMs: Long) {
+        prefs(context).edit().putLong(KEY_SLEEP_TIMER_END_MS, endMs).apply()
+    }
+
+    fun isScheduleEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SCHEDULE_ENABLED, false)
+
+    fun getScheduleStartMin(context: Context): Int =
+        prefs(context).getInt(KEY_SCHEDULE_START_MIN, DEFAULT_SCHEDULE_START_MIN).coerceIn(0, 1439)
+
+    fun getScheduleEndMin(context: Context): Int =
+        prefs(context).getInt(KEY_SCHEDULE_END_MIN, DEFAULT_SCHEDULE_END_MIN).coerceIn(0, 1439)
+
+    fun getScheduleDays(context: Context): Set<Int> {
+        val raw = prefs(context).getString(KEY_SCHEDULE_DAYS, DEFAULT_SCHEDULE_DAYS)
+            ?: DEFAULT_SCHEDULE_DAYS
+        val parsed = raw.split(",")
+            .mapNotNull { it.trim().toIntOrNull() }
+            .filter { it in Calendar.SUNDAY..Calendar.SATURDAY }
+            .toSet()
+        return parsed.ifEmpty { setOf(1, 2, 3, 4, 5, 6, 7) }
+    }
+
+    fun setScheduleDays(context: Context, days: Set<Int>) {
+        val sorted = days.filter { it in Calendar.SUNDAY..Calendar.SATURDAY }.sorted().joinToString(",")
+        prefs(context).edit().putString(KEY_SCHEDULE_DAYS, sorted).apply()
+    }
+
+    fun getThemeMode(context: Context): String =
+        prefs(context).getString(KEY_THEME_MODE, THEME_SYSTEM) ?: THEME_SYSTEM
+
+    fun getAppLanguage(context: Context): String =
+        prefs(context).getString(KEY_APP_LANG, LANG_FA) ?: LANG_FA
+
     fun isAutoRingVolume(context: Context): Boolean =
         prefs(context).getBoolean(KEY_AUTO_RING_VOLUME, true)
 
@@ -91,6 +175,9 @@ object AppPrefs {
 
     fun getAwakeVolumePercent(context: Context): Int =
         prefs(context).getInt(KEY_AWAKE_VOLUME_PERCENT, DEFAULT_AWAKE_VOLUME).coerceIn(10, 100)
+
+    fun isFadeInEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_FADE_IN_ENABLED, true)
 
     fun getAlarmDurationSec(context: Context): Int =
         prefs(context).getInt(KEY_ALARM_DURATION_SEC, DEFAULT_ALARM_DURATION_SEC).coerceIn(10, 120)
@@ -103,6 +190,102 @@ object AppPrefs {
 
     fun isHardwareKeyDismissEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_HARDWARE_KEY_DISMISS, true)
+
+    fun getActiveProfile(context: Context): String =
+        prefs(context).getString(KEY_ACTIVE_PROFILE, PROFILE_NIGHT) ?: PROFILE_NIGHT
+
+    fun setProfileCustom(context: Context) {
+        prefs(context).edit().putString(KEY_ACTIVE_PROFILE, PROFILE_CUSTOM).apply()
+    }
+
+    fun applyProfile(context: Context, profile: String) {
+        val editor = prefs(context).edit().putString(KEY_ACTIVE_PROFILE, profile)
+        when (profile) {
+            PROFILE_NIGHT -> {
+                editor
+                    .putBoolean(KEY_SYNC_SYSTEM_DND, true)
+                    .putString(KEY_DND_SCOPE, DND_SCOPE_NOT_ALLOW_ALL)
+                    .putBoolean(KEY_CALL_ENABLED, true)
+                    .putBoolean(KEY_CALL_PRIVATE, true)
+                    .putBoolean(KEY_CALL_UNKNOWN_MOBILE, true)
+                    .putBoolean(KEY_CALL_UNKNOWN_LANDLINE, true)
+                    .putBoolean(KEY_CALL_UNKNOWN_SERVICE, true)
+                    .putBoolean(KEY_CALL_STARRED_CONTACTS, false)
+                    .putBoolean(KEY_CALL_SAVED_CONTACTS, false)
+                    .putBoolean(KEY_REPEAT_BYPASS_ENABLED, true)
+                    .putBoolean(KEY_AUTO_RING_VOLUME, true)
+                    .putInt(KEY_SLEEP_VOLUME_PERCENT, 40)
+                    .putInt(KEY_AWAKE_VOLUME_PERCENT, 100)
+                    .putBoolean(KEY_FADE_IN_ENABLED, true)
+                    .putInt(KEY_ALARM_DURATION_SEC, 45)
+                    .putBoolean(KEY_WAKE_SCREEN, true)
+                    .putBoolean(KEY_ALERT_VIBRATE, true)
+            }
+
+            PROFILE_NAP -> {
+                editor
+                    .putBoolean(KEY_SYNC_SYSTEM_DND, true)
+                    .putString(KEY_DND_SCOPE, DND_SCOPE_NOT_ALLOW_ALL)
+                    .putBoolean(KEY_CALL_ENABLED, true)
+                    .putBoolean(KEY_CALL_PRIVATE, true)
+                    .putBoolean(KEY_CALL_UNKNOWN_MOBILE, true)
+                    .putBoolean(KEY_CALL_UNKNOWN_LANDLINE, false)
+                    .putBoolean(KEY_CALL_UNKNOWN_SERVICE, false)
+                    .putBoolean(KEY_CALL_STARRED_CONTACTS, true)
+                    .putBoolean(KEY_CALL_SAVED_CONTACTS, false)
+                    .putBoolean(KEY_REPEAT_BYPASS_ENABLED, true)
+                    .putBoolean(KEY_AUTO_RING_VOLUME, true)
+                    .putInt(KEY_SLEEP_VOLUME_PERCENT, 50)
+                    .putInt(KEY_AWAKE_VOLUME_PERCENT, 100)
+                    .putBoolean(KEY_FADE_IN_ENABLED, true)
+                    .putInt(KEY_ALARM_DURATION_SEC, 30)
+                    .putBoolean(KEY_WAKE_SCREEN, true)
+                    .putBoolean(KEY_ALERT_VIBRATE, true)
+            }
+
+            PROFILE_MEETING -> {
+                editor
+                    .putBoolean(KEY_SYNC_SYSTEM_DND, true)
+                    .putString(KEY_DND_SCOPE, DND_SCOPE_NOT_ALLOW_ALL)
+                    .putBoolean(KEY_CALL_ENABLED, true)
+                    .putBoolean(KEY_CALL_PRIVATE, false)
+                    .putBoolean(KEY_CALL_UNKNOWN_MOBILE, false)
+                    .putBoolean(KEY_CALL_UNKNOWN_LANDLINE, false)
+                    .putBoolean(KEY_CALL_UNKNOWN_SERVICE, false)
+                    .putBoolean(KEY_CALL_STARRED_CONTACTS, true)
+                    .putBoolean(KEY_CALL_SAVED_CONTACTS, false)
+                    .putBoolean(KEY_REPEAT_BYPASS_ENABLED, true)
+                    .putBoolean(KEY_AUTO_RING_VOLUME, true)
+                    .putInt(KEY_SLEEP_VOLUME_PERCENT, 15)
+                    .putInt(KEY_AWAKE_VOLUME_PERCENT, 100)
+                    .putBoolean(KEY_FADE_IN_ENABLED, false)
+                    .putInt(KEY_ALARM_DURATION_SEC, 20)
+                    .putBoolean(KEY_WAKE_SCREEN, true)
+                    .putBoolean(KEY_ALERT_VIBRATE, true)
+            }
+        }
+        editor.apply()
+    }
+
+    fun getVipNumbers(context: Context): List<String> =
+        readNumberList(prefs(context).getString(KEY_VIP_NUMBERS, ""))
+
+    fun setVipNumbers(context: Context, list: List<String>) {
+        prefs(context).edit().putString(KEY_VIP_NUMBERS, list.distinct().joinToString("\n")).apply()
+    }
+
+    fun getMutedNumbers(context: Context): List<String> =
+        readNumberList(prefs(context).getString(KEY_MUTED_NUMBERS, ""))
+
+    fun setMutedNumbers(context: Context, list: List<String>) {
+        prefs(context).edit().putString(KEY_MUTED_NUMBERS, list.distinct().joinToString("\n")).apply()
+    }
+
+    private fun readNumberList(raw: String?): List<String> =
+        raw.orEmpty()
+            .split("\n", ",")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
 
     fun isContactsPermissionNeeded(context: Context): Boolean {
         val p = prefs(context)

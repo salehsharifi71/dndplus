@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F1F5F9"
+    android:background="@color/bg_screen"
     android:fillViewport="true">
 
     <LinearLayout
@@ -11,7 +11,7 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingHorizontal="16dp"
-        android:paddingTop="20dp"
+        android:paddingTop="16dp"
         android:paddingBottom="28dp">
 
         <!-- Header -->
@@ -21,7 +21,7 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingHorizontal="4dp"
-            android:paddingBottom="14dp">
+            android:paddingBottom="12dp">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -33,7 +33,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/app_name"
-                    android:textColor="#0F172A"
+                    android:textColor="@color/text_primary"
                     android:textSize="22sp"
                     android:textStyle="bold" />
 
@@ -41,32 +41,135 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="مدیریت هوشمند تماس‌های ورودی در زمان خواب"
-                    android:textColor="#64748B"
-                    android:textSize="12sp" />
+                    android:text="@string/header_subtitle"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
             </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnLangToggle"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginEnd="6dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="10dp"
+                android:text="@string/lang_label"
+                android:textSize="11sp"
+                app:strokeColor="@color/border_card" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnThemeToggle"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginEnd="6dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="10dp"
+                android:text="@string/theme_system"
+                android:textSize="11sp"
+                app:strokeColor="@color/border_card" />
 
             <TextView
                 android:id="@+id/tvDndBadge"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:background="#E2E8F0"
+                android:background="@color/badge_neutral_bg"
                 android:paddingHorizontal="10dp"
                 android:paddingVertical="5dp"
-                android:text="حالت عادی"
-                android:textColor="#334155"
+                android:text="@string/dnd_normal_badge"
+                android:textColor="@color/badge_neutral_text"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Card 1: Master Control, SIM & DND Scope -->
+        <!-- Card 1: Quick Profiles -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            app:cardBackgroundColor="#FFFFFF"
+            app:cardBackgroundColor="@color/bg_card"
             app:cardCornerRadius="16dp"
             app:cardElevation="0dp"
-            app:strokeColor="#E2E8F0"
+            app:strokeColor="@color/border_card"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/profiles_title"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <com.google.android.material.button.MaterialButtonToggleGroup
+                    android:id="@+id/toggleProfile"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    app:selectionRequired="false"
+                    app:singleSelection="true">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnProfileNight"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:paddingHorizontal="6dp"
+                        android:text="@string/profile_night"
+                        android:textSize="12sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnProfileNap"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:paddingHorizontal="6dp"
+                        android:text="@string/profile_nap"
+                        android:textSize="12sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnProfileMeeting"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:paddingHorizontal="6dp"
+                        android:text="@string/profile_meeting"
+                        android:textSize="12sp" />
+                </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                <TextView
+                    android:id="@+id/tvProfileDesc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/profile_desc_night"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Card 2: Master Control, SIM, DND Scope, Sleep Timer & Nightly Schedule -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            app:cardBackgroundColor="@color/bg_card"
+            app:cardCornerRadius="16dp"
+            app:cardElevation="0dp"
+            app:strokeColor="@color/border_card"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -91,8 +194,8 @@
                             android:id="@+id/tvServiceTitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="سرویس خاموش است"
-                            android:textColor="#0F172A"
+                            android:text="@string/service_inactive_title"
+                            android:textColor="@color/text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold" />
 
@@ -101,8 +204,8 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="در طول روز در پس‌زمینه اجرا نمی‌شود"
-                            android:textColor="#64748B"
+                            android:text="@string/service_inactive_sub"
+                            android:textColor="@color/text_secondary"
                             android:textSize="12sp" />
                     </LinearLayout>
 
@@ -116,7 +219,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
                     android:layout_marginVertical="12dp"
-                    android:background="#F1F5F9" />
+                    android:background="@color/divider_color" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -133,16 +236,16 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="تغییر همزمان DND گوشی"
-                            android:textColor="#0F172A"
+                            android:text="@string/sync_dnd_title"
+                            android:textColor="@color/text_primary"
                             android:textSize="14sp" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="با روشن/خاموش کردن DND Plus، حالت مزاحم‌نشوید گوشی هم تغییر کند"
-                            android:textColor="#64748B"
+                            android:text="@string/sync_dnd_sub"
+                            android:textColor="@color/text_secondary"
                             android:textSize="11sp" />
                     </LinearLayout>
 
@@ -156,13 +259,13 @@
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
                     android:layout_marginVertical="12dp"
-                    android:background="#F1F5F9" />
+                    android:background="@color/divider_color" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="پایش روی کدام سیم‌کارت؟"
-                    android:textColor="#0F172A"
+                    android:text="@string/sim_filter_title"
+                    android:textColor="@color/text_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
 
@@ -181,7 +284,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:paddingHorizontal="6dp"
-                        android:text="هر دو سیم‌کارت"
+                        android:text="@string/sim_all"
                         android:textSize="12sp" />
 
                     <com.google.android.material.button.MaterialButton
@@ -191,7 +294,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:paddingHorizontal="6dp"
-                        android:text="فقط سیم ۱"
+                        android:text="@string/sim_1"
                         android:textSize="12sp" />
 
                     <com.google.android.material.button.MaterialButton
@@ -201,7 +304,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:paddingHorizontal="6dp"
-                        android:text="فقط سیم ۲"
+                        android:text="@string/sim_2"
                         android:textSize="12sp" />
                 </com.google.android.material.button.MaterialButtonToggleGroup>
 
@@ -209,8 +312,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:text="شرط فعال شدن قوانین هشدار"
-                    android:textColor="#0F172A"
+                    android:text="@string/dnd_scope_title"
+                    android:textColor="@color/text_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
 
@@ -228,8 +331,8 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:paddingHorizontal="6dp"
-                        android:text="در حالت DND"
+                        android:paddingHorizontal="4dp"
+                        android:text="@string/dnd_scope_any"
                         android:textSize="11sp" />
 
                     <com.google.android.material.button.MaterialButton
@@ -238,8 +341,8 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:paddingHorizontal="6dp"
-                        android:text="به‌جز سکوت کامل"
+                        android:paddingHorizontal="4dp"
+                        android:text="@string/dnd_scope_priority"
                         android:textSize="11sp" />
 
                     <com.google.android.material.button.MaterialButton
@@ -248,8 +351,8 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:paddingHorizontal="6dp"
-                        android:text="همیشه (بی‌شرط)"
+                        android:paddingHorizontal="4dp"
+                        android:text="@string/dnd_scope_always"
                         android:textSize="11sp" />
                 </com.google.android.material.button.MaterialButtonToggleGroup>
 
@@ -258,9 +361,264 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="فقط وقتی DND گوشی روشن است هشدار پخش می‌شود"
-                    android:textColor="#64748B"
+                    android:text="@string/dnd_desc_any"
+                    android:textColor="@color/text_secondary"
                     android:textSize="11sp" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginVertical="12dp"
+                    android:background="@color/divider_color" />
+
+                <!-- Quick Sleep Timer -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/sleep_timer_title"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvTimerStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/accent_teal"
+                        android:textSize="11sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <com.google.android.material.button.MaterialButtonToggleGroup
+                    android:id="@+id/toggleSleepTimer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    app:selectionRequired="true"
+                    app:singleSelection="true">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnTimerOff"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:paddingHorizontal="4dp"
+                        android:text="@string/timer_off"
+                        android:textSize="11sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnTimer30"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:paddingHorizontal="4dp"
+                        android:text="@string/timer_30m"
+                        android:textSize="11sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnTimer60"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:paddingHorizontal="4dp"
+                        android:text="@string/timer_1h"
+                        android:textSize="11sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnTimer120"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:paddingHorizontal="4dp"
+                        android:text="@string/timer_2h"
+                        android:textSize="11sp" />
+                </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginVertical="12dp"
+                    android:background="@color/divider_color" />
+
+                <!-- Nightly Auto Schedule -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/schedule_title"
+                            android:textColor="@color/text_primary"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="@string/schedule_sub"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchScheduleEnabled"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/layoutScheduleOptions"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:background="@color/bg_subpanel"
+                    android:orientation="vertical"
+                    android:padding="10dp"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnScheduleStart"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:textSize="12sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnScheduleEnd"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.button.MaterialButtonToggleGroup
+                        android:id="@+id/toggleScheduleDays"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        app:singleSelection="false">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnDaySat"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="2dp"
+                            android:text="@string/day_sat"
+                            android:textSize="11sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnDaySun"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="2dp"
+                            android:text="@string/day_sun"
+                            android:textSize="11sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnDayMon"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="2dp"
+                            android:text="@string/day_mon"
+                            android:textSize="11sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnDayTue"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="2dp"
+                            android:text="@string/day_tue"
+                            android:textSize="11sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnDayWed"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="2dp"
+                            android:text="@string/day_wed"
+                            android:textSize="11sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnDayThu"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="2dp"
+                            android:text="@string/day_thu"
+                            android:textSize="11sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnDayFri"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="2dp"
+                            android:text="@string/day_fri"
+                            android:textSize="11sp" />
+                    </com.google.android.material.button.MaterialButtonToggleGroup>
+                </LinearLayout>
 
                 <Button
                     android:id="@+id/btnAddQuickTile"
@@ -268,20 +626,20 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:text="افزودن دکمه DND Plus به منوی کشویی بالای گوشی"
+                    android:text="@string/add_quick_tile"
                     android:textSize="13sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Card 2: Call Filtering Rules -->
+        <!-- Card 3: Call Filtering Rules, Repeat Bypass & Exceptions -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            app:cardBackgroundColor="#FFFFFF"
+            app:cardBackgroundColor="@color/bg_card"
             app:cardCornerRadius="16dp"
             app:cardElevation="0dp"
-            app:strokeColor="#E2E8F0"
+            app:strokeColor="@color/border_card"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -305,8 +663,8 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="فیلتر و هشدار تماس‌ها"
-                            android:textColor="#0F172A"
+                            android:text="@string/call_rules_title"
+                            android:textColor="@color/text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold" />
 
@@ -314,8 +672,8 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="انتخاب دقیق گروه‌هایی که باید زنگ و آلارم بخورند"
-                            android:textColor="#64748B"
+                            android:text="@string/call_rules_sub"
+                            android:textColor="@color/text_secondary"
                             android:textSize="11sp" />
                     </LinearLayout>
 
@@ -336,7 +694,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="1dp"
                         android:layout_marginBottom="8dp"
-                        android:background="#F1F5F9" />
+                        android:background="@color/divider_color" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -354,15 +712,15 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="شماره‌های Private / مخفی"
-                                android:textColor="#0F172A"
+                                android:text="@string/call_private_title"
+                                android:textColor="@color/text_primary"
                                 android:textSize="13sp" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="تماس‌های بدون شماره (Unknown / Hidden)"
-                                android:textColor="#64748B"
+                                android:text="@string/call_private_sub"
+                                android:textColor="@color/text_secondary"
                                 android:textSize="11sp" />
                         </LinearLayout>
 
@@ -388,15 +746,15 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="موبایل‌های ناشناس"
-                                android:textColor="#0F172A"
+                                android:text="@string/call_mobile_title"
+                                android:textColor="@color/text_primary"
                                 android:textSize="13sp" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="شماره‌های همراه ذخیره‌نشده (09...)"
-                                android:textColor="#64748B"
+                                android:text="@string/call_mobile_sub"
+                                android:textColor="@color/text_secondary"
                                 android:textSize="11sp" />
                         </LinearLayout>
 
@@ -422,15 +780,15 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="تلفن‌های ثابت ناشناس"
-                                android:textColor="#0F172A"
+                                android:text="@string/call_landline_title"
+                                android:textColor="@color/text_primary"
                                 android:textSize="13sp" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="شماره‌های ثابت شهری یا بین‌شهری ذخیره‌نشده"
-                                android:textColor="#64748B"
+                                android:text="@string/call_landline_sub"
+                                android:textColor="@color/text_secondary"
                                 android:textSize="11sp" />
                         </LinearLayout>
 
@@ -456,15 +814,15 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="شماره‌های خدماتی / بین‌الملل"
-                                android:textColor="#0F172A"
+                                android:text="@string/call_service_title"
+                                android:textColor="@color/text_primary"
                                 android:textSize="13sp" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="کدهای کوتاه، خارج از کشور و سرشماره‌های خاص"
-                                android:textColor="#64748B"
+                                android:text="@string/call_service_sub"
+                                android:textColor="@color/text_secondary"
                                 android:textSize="11sp" />
                         </LinearLayout>
 
@@ -490,15 +848,15 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="مخاطبین برگزیده (Starred)"
-                                android:textColor="#0F172A"
+                                android:text="@string/call_starred_title"
+                                android:textColor="@color/text_primary"
                                 android:textSize="13sp" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="فقط مخاطبینی که ستاره‌دار کرده‌اید"
-                                android:textColor="#64748B"
+                                android:text="@string/call_starred_sub"
+                                android:textColor="@color/text_secondary"
                                 android:textSize="11sp" />
                         </LinearLayout>
 
@@ -524,15 +882,15 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="همه مخاطبین ذخیره‌شده"
-                                android:textColor="#0F172A"
+                                android:text="@string/call_saved_title"
+                                android:textColor="@color/text_primary"
                                 android:textSize="13sp" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="برای بی‌صدا ماندن مخاطبین عادی، خاموش بگذارید"
-                                android:textColor="#64748B"
+                                android:text="@string/call_saved_sub"
+                                android:textColor="@color/text_secondary"
                                 android:textSize="11sp" />
                         </LinearLayout>
 
@@ -541,19 +899,146 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content" />
                     </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginVertical="10dp"
+                        android:background="@color/divider_color" />
+
+                    <!-- Feature 1: Repeat Caller Bypass -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/repeat_bypass_title"
+                                android:textColor="@color/text_primary"
+                                android:textSize="13sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="@string/repeat_bypass_sub"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="11sp" />
+                        </LinearLayout>
+
+                        <com.google.android.material.switchmaterial.SwitchMaterial
+                            android:id="@+id/switchRepeatBypass"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/layoutRepeatWindow"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
+                            android:text="@string/repeat_window_label"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
+
+                        <com.google.android.material.button.MaterialButtonToggleGroup
+                            android:id="@+id/toggleRepeatWindow"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            app:selectionRequired="true"
+                            app:singleSelection="true">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnRepeat3"
+                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                android:layout_width="0dp"
+                                android:layout_height="36dp"
+                                android:layout_weight="1"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:paddingHorizontal="4dp"
+                                android:text="@string/repeat_3m"
+                                android:textSize="11sp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnRepeat5"
+                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                android:layout_width="0dp"
+                                android:layout_height="36dp"
+                                android:layout_weight="1"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:paddingHorizontal="4dp"
+                                android:text="@string/repeat_5m"
+                                android:textSize="11sp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnRepeat10"
+                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                android:layout_width="0dp"
+                                android:layout_height="36dp"
+                                android:layout_weight="1"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:paddingHorizontal="4dp"
+                                android:text="@string/repeat_10m"
+                                android:textSize="11sp" />
+                        </com.google.android.material.button.MaterialButtonToggleGroup>
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginVertical="10dp"
+                        android:background="@color/divider_color" />
+
+                    <!-- Feature 6: VIP & Muted Exceptions -->
+                    <TextView
+                        android:id="@+id/tvExceptionsSummary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp" />
+
+                    <Button
+                        android:id="@+id/btnManageExceptions"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/exceptions_btn"
+                        android:textSize="12sp" />
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Card 3: Alarm Sound, Volume & Alert Behavior -->
+        <!-- Card 4: Alarm Sound, Volume, Fade-in & Alert Behavior -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            app:cardBackgroundColor="#FFFFFF"
+            app:cardBackgroundColor="@color/bg_card"
             app:cardCornerRadius="16dp"
             app:cardElevation="0dp"
-            app:strokeColor="#E2E8F0"
+            app:strokeColor="@color/border_card"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -565,8 +1050,8 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="صدا، ولوم و رفتار هشدار"
-                    android:textColor="#0F172A"
+                    android:text="@string/audio_card_title"
+                    android:textColor="@color/text_primary"
                     android:textSize="15sp"
                     android:textStyle="bold" />
 
@@ -577,8 +1062,8 @@
                     android:layout_marginTop="4dp"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:text="صدای پیش‌فرض آلارم سیستم"
-                    android:textColor="#64748B"
+                    android:text="@string/sound_default"
+                    android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
 
                 <Button
@@ -587,7 +1072,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:text="انتخاب صدای زنگ / آلارم (استاندارد)"
+                    android:text="@string/pick_ringtone_btn"
                     android:textSize="13sp" />
 
                 <LinearLayout
@@ -603,7 +1088,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="8dp"
                         android:layout_weight="1"
-                        android:text="انتخاب فایل صوتی (MP3)"
+                        android:text="@string/pick_audio_btn"
                         android:textSize="12sp" />
 
                     <Button
@@ -611,7 +1096,7 @@
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="پیش‌فرض"
+                        android:text="@string/reset_sound_btn"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -619,7 +1104,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
                     android:layout_marginVertical="12dp"
-                    android:background="#F1F5F9" />
+                    android:background="@color/divider_color" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -636,16 +1121,16 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="تنظیم خودکار بلندی صدای زنگ"
-                            android:textColor="#0F172A"
+                            android:text="@string/auto_vol_title"
+                            android:textColor="@color/text_primary"
                             android:textSize="14sp" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="تغییر صدا در زمان خواب و بازگشت پس از خاموشی"
-                            android:textColor="#64748B"
+                            android:text="@string/auto_vol_sub"
+                            android:textColor="@color/text_secondary"
                             android:textSize="11sp" />
                     </LinearLayout>
 
@@ -660,7 +1145,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:background="#F8FAFC"
+                    android:background="@color/bg_subpanel"
                     android:orientation="vertical"
                     android:padding="12dp">
 
@@ -674,8 +1159,8 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="بلندی صدا در حالت خواب:"
-                            android:textColor="#334155"
+                            android:text="@string/sleep_vol_label"
+                            android:textColor="@color/text_tertiary"
                             android:textSize="12sp" />
 
                         <TextView
@@ -683,7 +1168,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="40%"
-                            android:textColor="#0F766E"
+                            android:textColor="@color/accent_teal"
                             android:textSize="13sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -707,8 +1192,8 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="بلندی زنگ پس از خاموش کردن:"
-                            android:textColor="#334155"
+                            android:text="@string/awake_vol_label"
+                            android:textColor="@color/text_tertiary"
                             android:textSize="12sp" />
 
                         <TextView
@@ -716,7 +1201,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="100%"
-                            android:textColor="#0F766E"
+                            android:textColor="@color/accent_teal"
                             android:textSize="13sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -734,7 +1219,43 @@
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
                     android:layout_marginVertical="12dp"
-                    android:background="#F1F5F9" />
+                    android:background="@color/divider_color" />
+
+                <!-- Feature 4: Ascending Volume Fade-in -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingBottom="8dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/fade_in_title"
+                            android:textColor="@color/text_primary"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="@string/fade_in_sub"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchFadeIn"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -746,16 +1267,15 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="مدت زمان پخش حداکثری آلارم:"
-                        android:textColor="#0F172A"
+                        android:text="@string/alarm_duration_label"
+                        android:textColor="@color/text_primary"
                         android:textSize="13sp" />
 
                     <TextView
                         android:id="@+id/tvAlarmDurationValue"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="۴۵ ثانیه"
-                        android:textColor="#0F766E"
+                        android:textColor="@color/accent_teal"
                         android:textSize="13sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -780,8 +1300,8 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="روشن کردن صفحه هنگام هشدار"
-                        android:textColor="#0F172A"
+                        android:text="@string/wake_screen_title"
+                        android:textColor="@color/text_primary"
                         android:textSize="13sp" />
 
                     <com.google.android.material.switchmaterial.SwitchMaterial
@@ -801,8 +1321,8 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="لرزش (ویبره) هنگام هشدار"
-                        android:textColor="#0F172A"
+                        android:text="@string/vibrate_title"
+                        android:textColor="@color/text_primary"
                         android:textSize="13sp" />
 
                     <com.google.android.material.switchmaterial.SwitchMaterial
@@ -822,8 +1342,8 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="قطع سریع آلارم با دکمه پاور یا ولوم"
-                        android:textColor="#0F172A"
+                        android:text="@string/hw_dismiss_title"
+                        android:textColor="@color/text_primary"
                         android:textSize="13sp" />
 
                     <com.google.android.material.switchmaterial.SwitchMaterial
@@ -844,8 +1364,9 @@
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="8dp"
                         android:layout_weight="1"
-                        android:backgroundTint="#0F766E"
-                        android:text="تست آلارم و صفحه"
+                        android:backgroundTint="@color/accent_teal"
+                        android:text="@string/test_alert_btn"
+                        android:textColor="#FFFFFF"
                         android:textSize="13sp" />
 
                     <Button
@@ -853,7 +1374,7 @@
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="توقف"
+                        android:text="@string/stop_alert_btn"
                         android:textSize="13sp" />
                 </LinearLayout>
             </LinearLayout>
@@ -864,10 +1385,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            app:cardBackgroundColor="#FFFFFF"
+            app:cardBackgroundColor="@color/bg_card"
             app:cardCornerRadius="16dp"
             app:cardElevation="0dp"
-            app:strokeColor="#E2E8F0"
+            app:strokeColor="@color/border_card"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -879,8 +1400,8 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="دسترسی‌های هوشمند و سیستم"
-                    android:textColor="#0F172A"
+                    android:text="@string/perms_card_title"
+                    android:textColor="@color/text_primary"
                     android:textSize="15sp"
                     android:textStyle="bold" />
 
@@ -906,8 +1427,8 @@
                             android:id="@+id/tvPermRuntimeTitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="دسترسی‌های مورد نیاز بر اساس تنظیمات"
-                            android:textColor="#0F172A"
+                            android:text="@string/runtime_perms_title"
+                            android:textColor="@color/text_primary"
                             android:textSize="13sp" />
 
                         <TextView
@@ -915,8 +1436,8 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="بررسی وضعیت..."
-                            android:textColor="#64748B"
+                            android:text="@string/checking_status"
+                            android:textColor="@color/text_secondary"
                             android:textSize="11sp" />
                     </LinearLayout>
 
@@ -924,8 +1445,7 @@
                         android:id="@+id/badgeRuntimePerms"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="تنظیم"
-                        android:textColor="#0F766E"
+                        android:textColor="@color/status_ok"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -933,7 +1453,7 @@
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:background="#F1F5F9" />
+                    android:background="@color/divider_color" />
 
                 <LinearLayout
                     android:id="@+id/rowDndPolicyPerm"
@@ -955,8 +1475,8 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="اجازه روشن/خاموش کردن خودکار DND"
-                            android:textColor="#0F172A"
+                            android:text="@string/dnd_policy_title"
+                            android:textColor="@color/text_primary"
                             android:textSize="13sp" />
 
                         <TextView
@@ -964,8 +1484,8 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="برای عملکرد تک‌کلیکی و تغییر بلندی زنگ"
-                            android:textColor="#64748B"
+                            android:text="@string/dnd_policy_sub"
+                            android:textColor="@color/text_secondary"
                             android:textSize="11sp" />
                     </LinearLayout>
 
@@ -973,8 +1493,7 @@
                         android:id="@+id/badgeDndPolicyPerm"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="تنظیم"
-                        android:textColor="#0F766E"
+                        android:textColor="@color/status_ok"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -982,7 +1501,7 @@
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:background="#F1F5F9" />
+                    android:background="@color/divider_color" />
 
                 <LinearLayout
                     android:id="@+id/rowOverlayPerm"
@@ -1004,8 +1523,8 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="نمایش روی برنامه‌های دیگر (Overlay)"
-                            android:textColor="#0F172A"
+                            android:text="@string/overlay_title"
+                            android:textColor="@color/text_primary"
                             android:textSize="13sp" />
 
                         <TextView
@@ -1013,8 +1532,8 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="برای باز شدن فوری صفحه هشدار در حالت قفل"
-                            android:textColor="#64748B"
+                            android:text="@string/overlay_sub"
+                            android:textColor="@color/text_secondary"
                             android:textSize="11sp" />
                     </LinearLayout>
 
@@ -1022,8 +1541,7 @@
                         android:id="@+id/badgeOverlayPerm"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="تنظیم"
-                        android:textColor="#0F766E"
+                        android:textColor="@color/status_ok"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -1032,7 +1550,7 @@
                     android:id="@+id/dividerFullScreenPerm"
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:background="#F1F5F9"
+                    android:background="@color/divider_color"
                     android:visibility="gone" />
 
                 <LinearLayout
@@ -1056,8 +1574,8 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="مجوز اعلان تمام‌صفحه (Full Screen)"
-                            android:textColor="#0F172A"
+                            android:text="@string/fullscreen_title"
+                            android:textColor="@color/text_primary"
                             android:textSize="13sp" />
 
                         <TextView
@@ -1065,8 +1583,8 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="برای بیدار کردن صفحه قفل در اندروید ۱۴+"
-                            android:textColor="#64748B"
+                            android:text="@string/fullscreen_sub"
+                            android:textColor="@color/text_secondary"
                             android:textSize="11sp" />
                     </LinearLayout>
 
@@ -1074,8 +1592,7 @@
                         android:id="@+id/badgeFullScreenPerm"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="تنظیم"
-                        android:textColor="#0F766E"
+                        android:textColor="@color/status_ok"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -1083,7 +1600,7 @@
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:background="#F1F5F9" />
+                    android:background="@color/divider_color" />
 
                 <LinearLayout
                     android:id="@+id/rowDeviceSettings"
@@ -1105,24 +1622,24 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="تنظیمات پس‌زمینه و باتری دستگاه"
-                            android:textColor="#0F172A"
+                            android:text="@string/device_settings_title"
+                            android:textColor="@color/text_primary"
                             android:textSize="13sp" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="در شیائومی: Autostart و نمایش روی صفحه قفل را فعال کنید"
-                            android:textColor="#64748B"
+                            android:text="@string/device_settings_sub"
+                            android:textColor="@color/text_secondary"
                             android:textSize="11sp" />
                     </LinearLayout>
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="باز کردن"
-                        android:textColor="#0F766E"
+                        android:text="@string/open_label"
+                        android:textColor="@color/accent_teal"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -1134,10 +1651,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            app:cardBackgroundColor="#FFFFFF"
+            app:cardBackgroundColor="@color/bg_card"
             app:cardCornerRadius="16dp"
             app:cardElevation="0dp"
-            app:strokeColor="#E2E8F0"
+            app:strokeColor="@color/border_card"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -1156,8 +1673,8 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="گزارش رویدادها"
-                        android:textColor="#0F172A"
+                        android:text="@string/event_log_title"
+                        android:textColor="@color/text_primary"
                         android:textSize="14sp"
                         android:textStyle="bold" />
 
@@ -1166,8 +1683,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:padding="4dp"
-                        android:text="پاک کردن"
-                        android:textColor="#64748B"
+                        android:text="@string/clear_log_btn"
+                        android:textColor="@color/text_secondary"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -1176,11 +1693,11 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:background="#0F172A"
+                    android:background="@color/log_bg"
                     android:fontFamily="monospace"
                     android:padding="12dp"
-                    android:text="هنوز رویدادی ثبت نشده است."
-                    android:textColor="#CBD5E1"
+                    android:text="@string/no_events_yet"
+                    android:textColor="@color/log_text"
                     android:textDirection="ltr"
                     android:textSize="11sp" />
             </LinearLayout>

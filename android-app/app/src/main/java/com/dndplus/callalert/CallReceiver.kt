@@ -24,14 +24,14 @@ class CallReceiver : BroadcastReceiver() {
 
                 val hasNumberExtra = intent.hasExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)
                 if (!hasNumberExtra) {
-                    CallLogStore.append(context, "RINGING [بدون شماره] رد شد (منتظر Broadcast دوم)")
+                    CallLogStore.append(context, "RINGING [no extra] skipped")
                     return
                 }
 
                 if (!SimUtils.isMatchingSimFilter(context, intent)) {
                     val slot = SimUtils.resolveSimSlotIndex(context, intent)
-                    val simLabel = if (slot != null) "سیم‌کارت ${slot + 1}" else "سیم‌کارت دیگر"
-                    CallLogStore.append(context, "CALL SKIP -> $simLabel مطابق فیلتر انتخابی نبود")
+                    val simLabel = if (slot != null) "SIM ${slot + 1}" else "Other SIM"
+                    CallLogStore.append(context, "CALL SKIP -> $simLabel filtered out")
                     return
                 }
 
@@ -61,13 +61,12 @@ class CallReceiver : BroadcastReceiver() {
 
     private fun handleIncomingCall(context: Context, incomingNumber: String?) {
         if (!DndUtils.isConditionMet(context)) {
-            CallLogStore.append(context, "CALL SKIP (${incomingNumber ?: "Private"}) -> شرط DND برقرار نبود")
+            CallLogStore.append(context, "CALL SKIP (${incomingNumber ?: "Private"}) -> DND scope not met")
             return
         }
 
+        val isEn = AppPrefs.getAppLanguage(context) == AppPrefs.LANG_EN
         val classification = ContactUtils.classifyCaller(context, incomingNumber)
-        val shouldAlert = AppPrefs.isCallCategoryEnabled(context, classification.category)
-
         val displayCaller = when {
             !classification.displayName.isNullOrBlank() && !incomingNumber.isNullOrBlank() ->
                 "${classification.displayName}\n$incomingNumber"
@@ -76,16 +75,49 @@ class CallReceiver : BroadcastReceiver() {
             !incomingNumber.isNullOrBlank() ->
                 incomingNumber
             else ->
-                "شماره Private / مخفی"
+                if (isEn) "Private / Hidden Number" else "شماره Private / مخفی"
         }
-
         val shortCaller = classification.displayName ?: incomingNumber ?: "Private"
 
-        if (shouldAlert) {
-            CallLogStore.append(context, "CALL ALARM -> $shortCaller [${classification.category.labelFa}]")
-            CallAlertService.triggerCallAlert(context, displayCaller, classification.category.labelFa)
-        } else {
-            CallLogStore.append(context, "CALL SILENT -> $shortCaller [${classification.category.labelFa}]")
+        // 1. Check Muted blocklist first
+        if (ContactUtils.matchesNumberList(incomingNumber, AppPrefs.getMutedNumbers(context))) {
+            CallLogStore.append(context, "CALL MUTED -> $shortCaller [Blocklist]")
+            return
         }
+
+        // 2. Always track repeat timestamps for non-private callers
+        val repeatWindow = AppPrefs.getRepeatWindowMinutes(context)
+        val isRepeatUrgent = RepeatCallerTracker.checkRepeatAndRecord(context, incomingNumber, repeatWindow)
+
+        // 3. Check VIP whitelist
+        if (ContactUtils.matchesNumberList(incomingNumber, AppPrefs.getVipNumbers(context))) {
+            val vipLabel = if (isEn) "VIP Whitelist" else "فهرست VIP"
+            CallLogStore.append(context, "CALL ALARM -> $shortCaller [VIP]")
+            CallAlertService.triggerCallAlert(context, displayCaller, vipLabel)
+            return
+        }
+
+        // 4. Category rules
+        val categoryEnabled = AppPrefs.isCallCategoryEnabled(context, classification.category)
+        if (categoryEnabled) {
+            val catLabel = classification.category.label(context)
+            CallLogStore.append(context, "CALL ALARM -> $shortCaller [$catLabel]")
+            CallAlertService.triggerCallAlert(context, displayCaller, catLabel)
+            return
+        }
+
+        // 5. Emergency Repeat Caller Bypass
+        if (AppPrefs.isRepeatBypassEnabled(context) && isRepeatUrgent) {
+            val repeatLabel = if (isEn) {
+                "Repeated Urgent Call (${repeatWindow}m)"
+            } else {
+                "تماس تکراری اضطراری (${repeatWindow} دقیقه)"
+            }
+            CallLogStore.append(context, "CALL REPEAT BYPASS -> $shortCaller [${repeatWindow}m]")
+            CallAlertService.triggerCallAlert(context, displayCaller, repeatLabel)
+            return
+        }
+
+        CallLogStore.append(context, "CALL SILENT -> $shortCaller [${classification.category.label(context)}]")
     }
 }

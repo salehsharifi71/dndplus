@@ -7,13 +7,16 @@ import android.net.Uri
 import android.provider.ContactsContract
 import androidx.core.content.ContextCompat
 
-enum class CallerCategory(val labelFa: String) {
-    PRIVATE("شماره Private / مخفی"),
-    STARRED_CONTACT("مخاطب برگزیده"),
-    SAVED_CONTACT("مخاطب ذخیره‌شده"),
-    UNKNOWN_MOBILE("موبایل ناشناس"),
-    UNKNOWN_LANDLINE("تلفن ثابت ناشناس"),
-    UNKNOWN_SERVICE("خدماتی / بین‌الملل")
+enum class CallerCategory(val labelFa: String, val labelEn: String) {
+    PRIVATE("شماره Private / مخفی", "Private / Hidden Number"),
+    STARRED_CONTACT("مخاطب برگزیده", "Starred Contact"),
+    SAVED_CONTACT("مخاطب ذخیره‌شده", "Saved Contact"),
+    UNKNOWN_MOBILE("موبایل ناشناس", "Unknown Mobile"),
+    UNKNOWN_LANDLINE("تلفن ثابت ناشناس", "Unknown Landline"),
+    UNKNOWN_SERVICE("خدماتی / بین‌الملل", "Service / International");
+
+    fun label(context: Context): String =
+        if (AppPrefs.getAppLanguage(context) == AppPrefs.LANG_EN) labelEn else labelFa
 }
 
 data class CallerClassification(
@@ -35,6 +38,34 @@ object ContactUtils {
             normalized == "withheld" ||
             normalized == "-1" ||
             normalized == "-2"
+    }
+
+    fun normalizePhoneForMatch(rawNumber: String?): String {
+        if (rawNumber.isNullOrBlank()) return ""
+        val ascii = normalizePersianDigits(rawNumber.trim())
+        val digits = ascii.filter { it.isDigit() }
+        if (digits.isEmpty()) return ascii.lowercase()
+        return when {
+            digits.startsWith("0098") && digits.length >= 12 -> "0" + digits.substring(4)
+            digits.startsWith("98") && digits.length >= 11 -> "0" + digits.substring(2)
+            digits.startsWith("9") && digits.length == 10 && !digits.startsWith("909") -> "0$digits"
+            else -> digits
+        }
+    }
+
+    fun matchesNumberList(rawNumber: String?, entries: List<String>): Boolean {
+        if (entries.isEmpty() || isPrivateOrUnknownNumber(rawNumber)) return false
+        val normalizedCaller = normalizePhoneForMatch(rawNumber)
+        if (normalizedCaller.isBlank()) return false
+
+        return entries.any { entry ->
+            val normEntry = normalizePhoneForMatch(entry)
+            if (normEntry.length < 3) return@any false
+            normalizedCaller == normEntry ||
+                normalizedCaller.startsWith(normEntry) ||
+                (normalizedCaller.length >= 10 && normEntry.length >= 10 &&
+                    normalizedCaller.takeLast(10) == normEntry.takeLast(10))
+        }
     }
 
     fun classifyCaller(context: Context, rawNumber: String?): CallerClassification {
@@ -123,14 +154,12 @@ object ContactUtils {
             else -> digits
         }
 
-        // موبایل ایران (09xxxxxxxxx یا 9xxxxxxxxx به‌جز کد هوشمند 909)
         if ((local.startsWith("09") && local.length in 10..11) ||
             (local.startsWith("9") && !local.startsWith("909") && local.length == 10)
         ) {
             return CallerCategory.UNKNOWN_MOBILE
         }
 
-        // تلفن ثابت ایران (0xx... یا شماره 7/8 رقمی محلی یا 909...)
         if ((local.startsWith("0") && local.length >= 2 && local[1] in '1'..'8' && local.length in 9..11) ||
             (!local.startsWith("0") && !local.startsWith("1") && local.length in 7..8) ||
             (local.startsWith("909") && local.length == 10)

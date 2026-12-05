@@ -99,6 +99,7 @@ object DndUtils {
             }
             CallAlertService.startMonitor(appContext)
         } else {
+            ScheduleManager.cancelSleepTimer(appContext)
             CallAlertService.stopMonitor(appContext)
             if (syncSystemDnd) {
                 dndChangedOk = setSystemDnd(appContext, enableDnd = false)
@@ -111,27 +112,5 @@ object DndUtils {
             }
         }
         return dndChangedOk
-    }
-
-    fun getDndLabel(context: Context): String {
-        val notificationManager =
-            context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val zenMode = try {
-            Settings.Global.getInt(context.contentResolver, "zen_mode", 0)
-        } catch (_: Exception) {
-            0
-        }
-        val filterLabel = when (notificationManager.currentInterruptionFilter) {
-            NotificationManager.INTERRUPTION_FILTER_ALL -> "Allow All"
-            NotificationManager.INTERRUPTION_FILTER_PRIORITY -> "Priority Only (DND)"
-            NotificationManager.INTERRUPTION_FILTER_ALARMS -> "Alarms Only (DND)"
-            NotificationManager.INTERRUPTION_FILTER_NONE -> "Total Silence (DND)"
-            else -> "Unknown"
-        }
-        return if (zenMode != 0 && notificationManager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL) {
-            "MIUI DND فعال (zen=$zenMode)"
-        } else {
-            filterLabel
-        }
     }
 }

@@ -50,6 +50,7 @@ class CallAlertService : Service() {
     private var baselineAlarmVol = -1
     private var baselineRingVol = -1
     private var baselineMusicVol = -1
+    private var fadeInRunnable: Runnable? = null
 
     private val autoStopAlertRunnable = Runnable {
         stopActiveAlertOnly()
@@ -73,6 +74,8 @@ class CallAlertService : Service() {
         private const val EXTRA_CALLER = "extra_caller"
         private const val EXTRA_CATEGORY = "extra_category"
         private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+        private const val FADE_IN_DURATION_MS = 12_000L
+        private const val FADE_IN_STEP_MS = 400L
 
         fun startMonitor(context: Context) {
             val intent = Intent(context, CallAlertService::class.java).apply {
@@ -90,7 +93,9 @@ class CallAlertService : Service() {
         }
 
         fun triggerAlert(context: Context, callerDisplay: String) {
-            triggerCallAlert(context, callerDisplay, "تست / قوانین انتخابی شما")
+            val isEn = AppPrefs.getAppLanguage(context) == AppPrefs.LANG_EN
+            val cat = if (isEn) "Manual Test / Active Rules" else "تست / قوانین انتخابی شما"
+            triggerCallAlert(context, callerDisplay, cat)
         }
 
         fun triggerCallAlert(context: Context, callerDisplay: String, categoryLabel: String) {
@@ -130,13 +135,14 @@ class CallAlertService : Service() {
 
         when (intent?.action) {
             ACTION_TRIGGER_CALL_ALERT -> {
-                val caller = intent.getStringExtra(EXTRA_CALLER) ?: "شماره ناشناس"
-                val category = intent.getStringExtra(EXTRA_CATEGORY) ?: "قوانین تماس"
+                val isEn = AppPrefs.getAppLanguage(this) == AppPrefs.LANG_EN
+                val caller = intent.getStringExtra(EXTRA_CALLER) ?: if (isEn) "Unknown Number" else "شماره ناشناس"
+                val category = intent.getStringExtra(EXTRA_CATEGORY) ?: if (isEn) "Call Rules" else "قوانین تماس"
                 startFullAlarmSession(
-                    badge = "تماس ورودی در حالت خواب",
+                    badge = if (isEn) "Incoming call in Sleep Mode" else "تماس ورودی در حالت خواب",
                     caller = caller,
                     category = category,
-                    notifTitle = "هشدار تماس ($category)"
+                    notifTitle = if (isEn) "Call Alert ($category)" else "هشدار تماس ($category)"
                 )
             }
 
@@ -216,21 +222,21 @@ class CallAlertService : Service() {
                 when (intent.action) {
                     Intent.ACTION_SCREEN_OFF -> {
                         if (elapsed > 600L) {
-                            CallLogStore.append(context, "STOP -> دکمه پاور (خاموش شدن صفحه)")
+                            CallLogStore.append(context, "STOP -> Power key (screen off)")
                             stopActiveAlertOnly()
                         }
                     }
 
                     Intent.ACTION_SCREEN_ON -> {
                         if (elapsed > 1500L) {
-                            CallLogStore.append(context, "STOP -> دکمه پاور (روشن شدن صفحه)")
+                            CallLogStore.append(context, "STOP -> Power key (screen on)")
                             stopActiveAlertOnly()
                         }
                     }
 
                     ACTION_VOLUME_CHANGED -> {
                         if (elapsed > 500L) {
-                            CallLogStore.append(context, "STOP -> دکمه ولوم")
+                            CallLogStore.append(context, "STOP -> Volume button")
                             stopActiveAlertOnly()
                         }
                     }
@@ -257,7 +263,7 @@ class CallAlertService : Service() {
                 val elapsed = SystemClock.elapsedRealtime() - alertTriggerElapsedMs
                 if (elapsed <= 500L) return
                 if (hasAnyStreamVolumeChanged()) {
-                    CallLogStore.append(this@CallAlertService, "STOP -> تغییر ولوم")
+                    CallLogStore.append(this@CallAlertService, "STOP -> Volume changed")
                     stopActiveAlertOnly()
                 }
             }
@@ -327,6 +333,7 @@ class CallAlertService : Service() {
         wakeDurationMs: Long
     ) {
         val shouldWakeScreen = AppPrefs.isWakeScreenEnabled(this)
+        val isEn = AppPrefs.getAppLanguage(this) == AppPrefs.LANG_EN
 
         val fullScreenIntent = Intent(this, IncomingAlertActivity::class.java).apply {
             putExtra(IncomingAlertActivity.EXTRA_CALLER_TEXT, caller)
@@ -364,7 +371,7 @@ class CallAlertService : Service() {
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(fullScreenPendingIntent)
-            .addAction(android.R.drawable.ic_media_pause, "قطع", stopPendingIntent)
+            .addAction(android.R.drawable.ic_media_pause, if (isEn) "Stop" else "قطع", stopPendingIntent)
             .setAutoCancel(true)
 
         if (shouldWakeScreen) {
@@ -423,11 +430,13 @@ class CallAlertService : Service() {
         val customUriString = AppPrefs.prefs(this).getString(AppPrefs.KEY_SOUND_URI, null)
         val autoRingVol = AppPrefs.isAutoRingVolume(this)
         val sleepVolPercent = AppPrefs.getSleepVolumePercent(this)
-        val playerVolume = if (autoRingVol) {
+        val targetVolume = if (autoRingVol) {
             (sleepVolPercent / 100f).coerceIn(0.05f, 1.0f)
         } else {
             1.0f
         }
+        val fadeIn = AppPrefs.isFadeInEnabled(this)
+        val initialVolume = if (fadeIn) (targetVolume * 0.15f).coerceAtLeast(0.04f) else targetVolume
 
         val player = MediaPlayer()
         try {
@@ -450,14 +459,46 @@ class CallAlertService : Service() {
             }
 
             player.isLooping = true
-            player.setVolume(playerVolume, playerVolume)
+            player.setVolume(initialVolume, initialVolume)
             player.prepare()
             player.start()
             mediaPlayer = player
+
+            if (fadeIn && initialVolume < targetVolume) {
+                startFadeInRamp(initialVolume, targetVolume)
+            }
         } catch (e: Exception) {
             CallLogStore.append(this, "MediaPlayer error: ${e.message}")
             player.release()
         }
+    }
+
+    private fun startFadeInRamp(startVol: Float, targetVol: Float) {
+        stopFadeInRamp()
+        val startElapsed = SystemClock.elapsedRealtime()
+        val runnable = object : Runnable {
+            override fun run() {
+                val mp = mediaPlayer ?: return
+                if (!isAlertActive) return
+                val elapsed = SystemClock.elapsedRealtime() - startElapsed
+                val progress = (elapsed.toFloat() / FADE_IN_DURATION_MS).coerceIn(0f, 1f)
+                val vol = startVol + (targetVol - startVol) * progress
+                try {
+                    mp.setVolume(vol, vol)
+                } catch (_: Exception) {
+                }
+                if (progress < 1f) {
+                    mainHandler.postDelayed(this, FADE_IN_STEP_MS)
+                }
+            }
+        }
+        fadeInRunnable = runnable
+        mainHandler.postDelayed(runnable, FADE_IN_STEP_MS)
+    }
+
+    private fun stopFadeInRamp() {
+        fadeInRunnable?.let { mainHandler.removeCallbacks(it) }
+        fadeInRunnable = null
     }
 
     @Suppress("DEPRECATION")
@@ -511,6 +552,7 @@ class CallAlertService : Service() {
     }
 
     private fun stopMediaPlayer() {
+        stopFadeInRamp()
         mediaPlayer?.let { mp ->
             try {
                 if (mp.isPlaying) mp.stop()
@@ -573,6 +615,7 @@ class CallAlertService : Service() {
     }
 
     private fun buildMonitorNotification(): Notification {
+        val isEn = AppPrefs.getAppLanguage(this) == AppPrefs.LANG_EN
         val openIntent = Intent(this, MainActivity::class.java)
         val openPending = PendingIntent.getActivity(
             this,
@@ -584,7 +627,7 @@ class CallAlertService : Service() {
         return NotificationCompat.Builder(this, MONITOR_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.sym_call_incoming)
             .setContentTitle("DND Plus")
-            .setContentText("فعال")
+            .setContentText(if (isEn) "Active" else "فعال")
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setShowWhen(false)
             .setOngoing(true)

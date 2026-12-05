@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_screen">#F1F5F9</color>
+    <color name="bg_card">#FFFFFF</color>
+    <color name="bg_subpanel">#F8FAFC</color>
+    <color name="border_card">#E2E8F0</color>
+    <color name="divider_color">#F1F5F9</color>
+    <color name="text_primary">#0F172A</color>
+    <color name="text_secondary">#64748B</color>
+    <color name="text_tertiary">#334155</color>
+    <color name="accent_teal">#0F766E</color>
+    <color name="accent_teal_bg">#CCFBF1</color>
+    <color name="badge_neutral_bg">#E2E8F0</color>
+    <color name="badge_neutral_text">#334155</color>
+    <color name="status_ok">#0F766E</color>
+    <color name="status_warn">#D97706</color>
+    <color name="status_err">#DC2626</color>
+    <color name="log_bg">#0F172A</color>
+    <color name="log_text">#CBD5E1</color>
+</resources>

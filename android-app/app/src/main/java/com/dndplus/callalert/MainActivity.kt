@@ -4,10 +4,11 @@ import android.Manifest
 import android.app.Activity
 import android.app.NotificationManager
 import android.app.StatusBarManager
+import android.app.TimePickerDialog
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.graphics.drawable.Icon
 import android.media.RingtoneManager
 import android.net.Uri
@@ -15,8 +16,10 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.text.InputType
 import android.view.View
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
@@ -26,12 +29,24 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.switchmaterial.SwitchMaterial
+import java.util.Calendar
+import java.util.Locale
+import kotlin.math.ceil
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var btnLangToggle: MaterialButton
+    private lateinit var btnThemeToggle: MaterialButton
     private lateinit var tvDndBadge: TextView
+
+    // Profiles
+    private lateinit var toggleProfile: MaterialButtonToggleGroup
+    private lateinit var tvProfileDesc: TextView
+
+    // Master & Schedule
     private lateinit var tvServiceTitle: TextView
     private lateinit var tvServiceSub: TextView
     private lateinit var switchEnable: SwitchMaterial
@@ -39,8 +54,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var toggleSimFilter: MaterialButtonToggleGroup
     private lateinit var toggleDndScope: MaterialButtonToggleGroup
     private lateinit var tvDndScopeDesc: TextView
+    private lateinit var tvTimerStatus: TextView
+    private lateinit var toggleSleepTimer: MaterialButtonToggleGroup
+    private lateinit var switchScheduleEnabled: SwitchMaterial
+    private lateinit var layoutScheduleOptions: LinearLayout
+    private lateinit var btnScheduleStart: MaterialButton
+    private lateinit var btnScheduleEnd: MaterialButton
+    private lateinit var toggleScheduleDays: MaterialButtonToggleGroup
 
-    // Call filters
+    // Call filters, repeat bypass & exceptions
     private lateinit var switchCallEnabled: SwitchMaterial
     private lateinit var layoutCallOptions: LinearLayout
     private lateinit var switchCallPrivate: SwitchMaterial
@@ -49,6 +71,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var switchCallUnknownService: SwitchMaterial
     private lateinit var switchCallStarred: SwitchMaterial
     private lateinit var switchCallSaved: SwitchMaterial
+    private lateinit var switchRepeatBypass: SwitchMaterial
+    private lateinit var layoutRepeatWindow: LinearLayout
+    private lateinit var toggleRepeatWindow: MaterialButtonToggleGroup
+    private lateinit var tvExceptionsSummary: TextView
 
     // Audio & Behavior
     private lateinit var tvSoundPath: TextView
@@ -58,6 +84,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var seekSleepVolume: SeekBar
     private lateinit var tvAwakeVolumeValue: TextView
     private lateinit var seekAwakeVolume: SeekBar
+    private lateinit var switchFadeIn: SwitchMaterial
     private lateinit var tvAlarmDurationValue: TextView
     private lateinit var seekAlarmDuration: SeekBar
     private lateinit var switchWakeScreen: SwitchMaterial
@@ -78,6 +105,19 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvEventLog: TextView
 
     private var suppressMasterSwitchListener = false
+    private var suppressControlSync = false
+
+    private val dayButtonsMap by lazy {
+        mapOf(
+            R.id.btnDaySat to Calendar.SATURDAY,
+            R.id.btnDaySun to Calendar.SUNDAY,
+            R.id.btnDayMon to Calendar.MONDAY,
+            R.id.btnDayTue to Calendar.TUESDAY,
+            R.id.btnDayWed to Calendar.WEDNESDAY,
+            R.id.btnDayThu to Calendar.THURSDAY,
+            R.id.btnDayFri to Calendar.FRIDAY
+        )
+    }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -104,13 +144,13 @@ class MainActivity : AppCompatActivity() {
                 RingtoneManager.getRingtone(this, pickedUri)?.getTitle(this)
             } catch (_: Exception) {
                 null
-            } ?: resolveFileName(pickedUri) ?: "زنگ انتخاب‌شده"
+            } ?: resolveFileName(pickedUri) ?: tr("زنگ انتخاب‌شده", "Selected Ringtone")
 
             prefs.edit()
                 .putString(AppPrefs.KEY_SOUND_URI, pickedUri.toString())
                 .putString(AppPrefs.KEY_SOUND_NAME, title)
                 .apply()
-            Toast.makeText(this, "صدای آلارم ذخیره شد: $title", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, tr("صدای آلارم ذخیره شد: $title", "Saved sound: $title"), Toast.LENGTH_SHORT).show()
         } else {
             prefs.edit()
                 .remove(AppPrefs.KEY_SOUND_URI)
@@ -131,29 +171,44 @@ class MainActivity : AppCompatActivity() {
                 )
             } catch (_: SecurityException) {
             }
-            val displayName = resolveFileName(uri) ?: "فایل صوتی انتخاب‌شده"
+            val displayName = resolveFileName(uri) ?: tr("فایل صوتی انتخاب‌شده", "Custom Audio")
             AppPrefs.prefs(this)
                 .edit()
                 .putString(AppPrefs.KEY_SOUND_URI, uri.toString())
                 .putString(AppPrefs.KEY_SOUND_NAME, displayName)
                 .apply()
-            Toast.makeText(this, "فایل صوتی ذخیره شد", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, tr("فایل صوتی ذخیره شد", "Audio file saved"), Toast.LENGTH_SHORT).show()
             updateStatusUi()
         }
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleHelper.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        LocaleHelper.applySavedTheme(this)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
         bindViews()
-        loadInitialState()
+        syncControlsFromPrefs()
         bindListeners()
         updateStatusUi()
     }
 
+    private fun isEn(): Boolean = AppPrefs.getAppLanguage(this) == AppPrefs.LANG_EN
+
+    private fun tr(fa: String, en: String): String = if (isEn()) en else fa
+
     private fun bindViews() {
+        btnLangToggle = findViewById(R.id.btnLangToggle)
+        btnThemeToggle = findViewById(R.id.btnThemeToggle)
         tvDndBadge = findViewById(R.id.tvDndBadge)
+
+        toggleProfile = findViewById(R.id.toggleProfile)
+        tvProfileDesc = findViewById(R.id.tvProfileDesc)
+
         tvServiceTitle = findViewById(R.id.tvServiceTitle)
         tvServiceSub = findViewById(R.id.tvServiceSub)
         switchEnable = findViewById(R.id.switchEnable)
@@ -161,6 +216,13 @@ class MainActivity : AppCompatActivity() {
         toggleSimFilter = findViewById(R.id.toggleSimFilter)
         toggleDndScope = findViewById(R.id.toggleDndScope)
         tvDndScopeDesc = findViewById(R.id.tvDndScopeDesc)
+        tvTimerStatus = findViewById(R.id.tvTimerStatus)
+        toggleSleepTimer = findViewById(R.id.toggleSleepTimer)
+        switchScheduleEnabled = findViewById(R.id.switchScheduleEnabled)
+        layoutScheduleOptions = findViewById(R.id.layoutScheduleOptions)
+        btnScheduleStart = findViewById(R.id.btnScheduleStart)
+        btnScheduleEnd = findViewById(R.id.btnScheduleEnd)
+        toggleScheduleDays = findViewById(R.id.toggleScheduleDays)
 
         switchCallEnabled = findViewById(R.id.switchCallEnabled)
         layoutCallOptions = findViewById(R.id.layoutCallOptions)
@@ -170,6 +232,10 @@ class MainActivity : AppCompatActivity() {
         switchCallUnknownService = findViewById(R.id.switchCallUnknownService)
         switchCallStarred = findViewById(R.id.switchCallStarred)
         switchCallSaved = findViewById(R.id.switchCallSaved)
+        switchRepeatBypass = findViewById(R.id.switchRepeatBypass)
+        layoutRepeatWindow = findViewById(R.id.layoutRepeatWindow)
+        toggleRepeatWindow = findViewById(R.id.toggleRepeatWindow)
+        tvExceptionsSummary = findViewById(R.id.tvExceptionsSummary)
 
         tvSoundPath = findViewById(R.id.tvSoundPath)
         switchAutoVolume = findViewById(R.id.switchAutoVolume)
@@ -178,6 +244,7 @@ class MainActivity : AppCompatActivity() {
         seekSleepVolume = findViewById(R.id.seekSleepVolume)
         tvAwakeVolumeValue = findViewById(R.id.tvAwakeVolumeValue)
         seekAwakeVolume = findViewById(R.id.seekAwakeVolume)
+        switchFadeIn = findViewById(R.id.switchFadeIn)
         tvAlarmDurationValue = findViewById(R.id.tvAlarmDurationValue)
         seekAlarmDuration = findViewById(R.id.seekAlarmDuration)
         switchWakeScreen = findViewById(R.id.switchWakeScreen)
@@ -197,12 +264,21 @@ class MainActivity : AppCompatActivity() {
         tvEventLog = findViewById(R.id.tvEventLog)
     }
 
-    private fun loadInitialState() {
+    private fun syncControlsFromPrefs() {
+        suppressControlSync = true
         val prefs = AppPrefs.prefs(this)
         val isEnabled = AppPrefs.isEnabled(this)
 
         switchEnable.isChecked = isEnabled
         switchSyncDnd.isChecked = AppPrefs.isSyncSystemDnd(this)
+
+        when (AppPrefs.getActiveProfile(this)) {
+            AppPrefs.PROFILE_NIGHT -> toggleProfile.check(R.id.btnProfileNight)
+            AppPrefs.PROFILE_NAP -> toggleProfile.check(R.id.btnProfileNap)
+            AppPrefs.PROFILE_MEETING -> toggleProfile.check(R.id.btnProfileMeeting)
+            else -> toggleProfile.clearChecked()
+        }
+        updateProfileDesc()
 
         val simCheckId = when (AppPrefs.getSimFilter(this)) {
             AppPrefs.SIM_1_ONLY -> R.id.btnSim1
@@ -220,6 +296,19 @@ class MainActivity : AppCompatActivity() {
         toggleDndScope.check(dndCheckId)
         updateDndScopeDescription(dndScope)
 
+        val schedEnabled = AppPrefs.isScheduleEnabled(this)
+        switchScheduleEnabled.isChecked = schedEnabled
+        layoutScheduleOptions.visibility = if (schedEnabled) View.VISIBLE else View.GONE
+        updateScheduleButtonsText()
+        val enabledDays = AppPrefs.getScheduleDays(this)
+        for ((btnId, calDay) in dayButtonsMap) {
+            if (enabledDays.contains(calDay)) {
+                toggleScheduleDays.check(btnId)
+            } else {
+                toggleScheduleDays.uncheck(btnId)
+            }
+        }
+
         val callEnabled = AppPrefs.isCallEnabled(this)
         switchCallEnabled.isChecked = callEnabled
         layoutCallOptions.visibility = if (callEnabled) View.VISIBLE else View.GONE
@@ -229,6 +318,15 @@ class MainActivity : AppCompatActivity() {
         switchCallUnknownService.isChecked = prefs.getBoolean(AppPrefs.KEY_CALL_UNKNOWN_SERVICE, true)
         switchCallStarred.isChecked = prefs.getBoolean(AppPrefs.KEY_CALL_STARRED_CONTACTS, false)
         switchCallSaved.isChecked = prefs.getBoolean(AppPrefs.KEY_CALL_SAVED_CONTACTS, false)
+
+        val repeatOn = AppPrefs.isRepeatBypassEnabled(this)
+        switchRepeatBypass.isChecked = repeatOn
+        layoutRepeatWindow.visibility = if (repeatOn) View.VISIBLE else View.GONE
+        when (AppPrefs.getRepeatWindowMinutes(this)) {
+            3 -> toggleRepeatWindow.check(R.id.btnRepeat3)
+            10 -> toggleRepeatWindow.check(R.id.btnRepeat10)
+            else -> toggleRepeatWindow.check(R.id.btnRepeat5)
+        }
 
         val autoVol = AppPrefs.isAutoRingVolume(this)
         val sleepVol = AppPrefs.getSleepVolumePercent(this)
@@ -240,9 +338,11 @@ class MainActivity : AppCompatActivity() {
         tvAwakeVolumeValue.text = "${awakeVol}%"
         layoutVolumeSliders.visibility = if (autoVol) View.VISIBLE else View.GONE
 
+        switchFadeIn.isChecked = AppPrefs.isFadeInEnabled(this)
+
         val durationSec = AppPrefs.getAlarmDurationSec(this)
         seekAlarmDuration.progress = ((durationSec - 10) / 5).coerceIn(0, 22)
-        tvAlarmDurationValue.text = "$durationSec ثانیه"
+        tvAlarmDurationValue.text = getString(R.string.seconds_unit, durationSec)
 
         switchWakeScreen.isChecked = AppPrefs.isWakeScreenEnabled(this)
         switchVibrate.isChecked = AppPrefs.isAlertVibrateEnabled(this)
@@ -253,13 +353,54 @@ class MainActivity : AppCompatActivity() {
         } else {
             CallAlertService.stopMonitor(this)
         }
+        suppressControlSync = false
     }
 
     private fun bindListeners() {
         val prefs = AppPrefs.prefs(this)
 
+        btnLangToggle.setOnClickListener {
+            val next = if (AppPrefs.getAppLanguage(this) == AppPrefs.LANG_EN) {
+                AppPrefs.LANG_FA
+            } else {
+                AppPrefs.LANG_EN
+            }
+            prefs.edit().putString(AppPrefs.KEY_APP_LANG, next).apply()
+            recreate()
+        }
+
+        btnThemeToggle.setOnClickListener {
+            val next = when (AppPrefs.getThemeMode(this)) {
+                AppPrefs.THEME_SYSTEM -> AppPrefs.THEME_DARK
+                AppPrefs.THEME_DARK -> AppPrefs.THEME_LIGHT
+                else -> AppPrefs.THEME_SYSTEM
+            }
+            prefs.edit().putString(AppPrefs.KEY_THEME_MODE, next).apply()
+            LocaleHelper.applySavedTheme(this)
+            updateThemeButtonLabel()
+        }
+
+        toggleProfile.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (suppressControlSync || !isChecked) return@addOnButtonCheckedListener
+            val profile = when (checkedId) {
+                R.id.btnProfileNight -> AppPrefs.PROFILE_NIGHT
+                R.id.btnProfileNap -> AppPrefs.PROFILE_NAP
+                R.id.btnProfileMeeting -> AppPrefs.PROFILE_MEETING
+                else -> return@addOnButtonCheckedListener
+            }
+            AppPrefs.applyProfile(this, profile)
+            if (profile == AppPrefs.PROFILE_NAP) {
+                ScheduleManager.startSleepTimer(this, 60)
+                DndUtils.applySleepMode(this, enableSleep = true)
+                DndPlusTileService.requestSync(this)
+            }
+            syncControlsFromPrefs()
+            requestMissingPermissionsIfNeeded()
+            updateStatusUi()
+        }
+
         switchEnable.setOnCheckedChangeListener { _, isChecked ->
-            if (suppressMasterSwitchListener) return@setOnCheckedChangeListener
+            if (suppressMasterSwitchListener || suppressControlSync) return@setOnCheckedChangeListener
             if (isChecked) {
                 requestMissingPermissionsIfNeeded()
             }
@@ -267,7 +408,10 @@ class MainActivity : AppCompatActivity() {
             if (!ok && isChecked) {
                 Toast.makeText(
                     this,
-                    "برای تغییر خودکار DND، مجوز تغییر DND را در پایین صفحه تایید کنید",
+                    tr(
+                        "برای تغییر خودکار DND، مجوز تغییر DND را در پایین صفحه تایید کنید",
+                        "Grant DND access below to toggle Do Not Disturb automatically"
+                    ),
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -276,6 +420,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         switchSyncDnd.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressControlSync) return@setOnCheckedChangeListener
+            markProfileCustom()
             prefs.edit().putBoolean(AppPrefs.KEY_SYNC_SYSTEM_DND, isChecked).apply()
             if (isChecked && !DndUtils.hasDndPolicyAccess(this)) {
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
@@ -283,7 +429,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         toggleSimFilter.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (!isChecked) return@addOnButtonCheckedListener
+            if (suppressControlSync || !isChecked) return@addOnButtonCheckedListener
             val value = when (checkedId) {
                 R.id.btnSim1 -> AppPrefs.SIM_1_ONLY
                 R.id.btnSim2 -> AppPrefs.SIM_2_ONLY
@@ -294,7 +440,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         toggleDndScope.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (!isChecked) return@addOnButtonCheckedListener
+            if (suppressControlSync || !isChecked) return@addOnButtonCheckedListener
+            markProfileCustom()
             val scope = when (checkedId) {
                 R.id.btnDndPriority -> AppPrefs.DND_SCOPE_PRIORITY_ALARMS
                 R.id.btnDndAlways -> AppPrefs.DND_SCOPE_ALWAYS
@@ -304,7 +451,65 @@ class MainActivity : AppCompatActivity() {
             updateDndScopeDescription(scope)
         }
 
+        toggleSleepTimer.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (suppressControlSync || !isChecked) return@addOnButtonCheckedListener
+            val minutes = when (checkedId) {
+                R.id.btnTimer30 -> 30
+                R.id.btnTimer60 -> 60
+                R.id.btnTimer120 -> 120
+                else -> 0
+            }
+            if (minutes > 0) {
+                ScheduleManager.startSleepTimer(this, minutes)
+                if (!AppPrefs.isEnabled(this)) {
+                    suppressMasterSwitchListener = true
+                    switchEnable.isChecked = true
+                    suppressMasterSwitchListener = false
+                    DndUtils.applySleepMode(this, enableSleep = true)
+                    DndPlusTileService.requestSync(this)
+                }
+            } else {
+                ScheduleManager.cancelSleepTimer(this)
+            }
+            updateStatusUi()
+        }
+
+        switchScheduleEnabled.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressControlSync) return@setOnCheckedChangeListener
+            prefs.edit().putBoolean(AppPrefs.KEY_SCHEDULE_ENABLED, isChecked).apply()
+            layoutScheduleOptions.visibility = if (isChecked) View.VISIBLE else View.GONE
+            ScheduleManager.rescheduleNightlySchedule(this)
+        }
+
+        btnScheduleStart.setOnClickListener {
+            val cur = AppPrefs.getScheduleStartMin(this)
+            TimePickerDialog(this, { _, hour, minute ->
+                prefs.edit().putInt(AppPrefs.KEY_SCHEDULE_START_MIN, hour * 60 + minute).apply()
+                updateScheduleButtonsText()
+                ScheduleManager.rescheduleNightlySchedule(this)
+            }, cur / 60, cur % 60, true).show()
+        }
+
+        btnScheduleEnd.setOnClickListener {
+            val cur = AppPrefs.getScheduleEndMin(this)
+            TimePickerDialog(this, { _, hour, minute ->
+                prefs.edit().putInt(AppPrefs.KEY_SCHEDULE_END_MIN, hour * 60 + minute).apply()
+                updateScheduleButtonsText()
+                ScheduleManager.rescheduleNightlySchedule(this)
+            }, cur / 60, cur % 60, true).show()
+        }
+
+        toggleScheduleDays.addOnButtonCheckedListener { _, _, _ ->
+            if (suppressControlSync) return@addOnButtonCheckedListener
+            val checkedIds = toggleScheduleDays.checkedButtonIds
+            val days = checkedIds.mapNotNull { dayButtonsMap[it] }.toSet()
+            AppPrefs.setScheduleDays(this, days)
+            ScheduleManager.rescheduleNightlySchedule(this)
+        }
+
         switchCallEnabled.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressControlSync) return@setOnCheckedChangeListener
+            markProfileCustom()
             prefs.edit().putBoolean(AppPrefs.KEY_CALL_ENABLED, isChecked).apply()
             layoutCallOptions.visibility = if (isChecked) View.VISIBLE else View.GONE
             if (isChecked) requestMissingPermissionsIfNeeded()
@@ -317,6 +522,8 @@ class MainActivity : AppCompatActivity() {
         bindPrefSwitch(switchCallUnknownService, AppPrefs.KEY_CALL_UNKNOWN_SERVICE, checkContacts = true)
         bindPrefSwitch(switchCallStarred, AppPrefs.KEY_CALL_STARRED_CONTACTS, checkContacts = true)
         switchCallSaved.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressControlSync) return@setOnCheckedChangeListener
+            markProfileCustom()
             prefs.edit().putBoolean(AppPrefs.KEY_CALL_SAVED_CONTACTS, isChecked).apply()
             if (isChecked && !switchCallStarred.isChecked) {
                 switchCallStarred.isChecked = true
@@ -325,13 +532,39 @@ class MainActivity : AppCompatActivity() {
             updateStatusUi()
         }
 
+        switchRepeatBypass.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressControlSync) return@setOnCheckedChangeListener
+            markProfileCustom()
+            prefs.edit().putBoolean(AppPrefs.KEY_REPEAT_BYPASS_ENABLED, isChecked).apply()
+            layoutRepeatWindow.visibility = if (isChecked) View.VISIBLE else View.GONE
+        }
+
+        toggleRepeatWindow.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (suppressControlSync || !isChecked) return@addOnButtonCheckedListener
+            val min = when (checkedId) {
+                R.id.btnRepeat3 -> 3
+                R.id.btnRepeat10 -> 10
+                else -> 5
+            }
+            prefs.edit().putInt(AppPrefs.KEY_REPEAT_WINDOW_MIN, min).apply()
+        }
+
+        findViewById<Button>(R.id.btnManageExceptions).setOnClickListener {
+            showExceptionsChoiceDialog()
+        }
+
         switchAutoVolume.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressControlSync) return@setOnCheckedChangeListener
+            markProfileCustom()
             prefs.edit().putBoolean(AppPrefs.KEY_AUTO_RING_VOLUME, isChecked).apply()
             layoutVolumeSliders.visibility = if (isChecked) View.VISIBLE else View.GONE
             if (isChecked && !DndUtils.hasDndPolicyAccess(this)) {
                 Toast.makeText(
                     this,
-                    "برای تغییر خودکار صدای زنگ گوشی، مجوز تغییر DND لازم است",
+                    tr(
+                        "برای تغییر خودکار صدای زنگ گوشی، مجوز تغییر DND لازم است",
+                        "DND permission is required to auto-adjust ring volume"
+                    ),
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -342,6 +575,7 @@ class MainActivity : AppCompatActivity() {
                 val pct = (progress + 10).coerceIn(10, 100)
                 tvSleepVolumeValue.text = "${pct}%"
                 if (fromUser) {
+                    markProfileCustom()
                     prefs.edit().putInt(AppPrefs.KEY_SLEEP_VOLUME_PERCENT, pct).apply()
                 }
             }
@@ -362,6 +596,7 @@ class MainActivity : AppCompatActivity() {
                 val pct = (progress + 10).coerceIn(10, 100)
                 tvAwakeVolumeValue.text = "${pct}%"
                 if (fromUser) {
+                    markProfileCustom()
                     prefs.edit().putInt(AppPrefs.KEY_AWAKE_VOLUME_PERCENT, pct).apply()
                 }
             }
@@ -370,11 +605,18 @@ class MainActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
         })
 
+        switchFadeIn.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressControlSync) return@setOnCheckedChangeListener
+            markProfileCustom()
+            prefs.edit().putBoolean(AppPrefs.KEY_FADE_IN_ENABLED, isChecked).apply()
+        }
+
         seekAlarmDuration.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 val sec = (10 + progress * 5).coerceIn(10, 120)
-                tvAlarmDurationValue.text = "$sec ثانیه"
+                tvAlarmDurationValue.text = getString(R.string.seconds_unit, sec)
                 if (fromUser) {
+                    markProfileCustom()
                     prefs.edit().putInt(AppPrefs.KEY_ALARM_DURATION_SEC, sec).apply()
                 }
             }
@@ -384,12 +626,17 @@ class MainActivity : AppCompatActivity() {
         })
 
         switchWakeScreen.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressControlSync) return@setOnCheckedChangeListener
+            markProfileCustom()
             prefs.edit().putBoolean(AppPrefs.KEY_WAKE_SCREEN, isChecked).apply()
         }
         switchVibrate.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressControlSync) return@setOnCheckedChangeListener
+            markProfileCustom()
             prefs.edit().putBoolean(AppPrefs.KEY_ALERT_VIBRATE, isChecked).apply()
         }
         switchHardwareDismiss.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressControlSync) return@setOnCheckedChangeListener
             prefs.edit().putBoolean(AppPrefs.KEY_HARDWARE_KEY_DISMISS, isChecked).apply()
         }
 
@@ -410,12 +657,12 @@ class MainActivity : AppCompatActivity() {
                 .remove(AppPrefs.KEY_SOUND_URI)
                 .remove(AppPrefs.KEY_SOUND_NAME)
                 .apply()
-            Toast.makeText(this, "صدای پیش‌فرض بازیابی شد", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, tr("صدای پیش‌فرض بازیابی شد", "Default alarm restored"), Toast.LENGTH_SHORT).show()
             updateStatusUi()
         }
 
         findViewById<Button>(R.id.btnTestAlert).setOnClickListener {
-            CallAlertService.triggerAlert(this, "تست آلارم DND Plus")
+            CallAlertService.triggerAlert(this, tr("تست آلارم DND Plus", "DND Plus Alarm Test"))
         }
 
         findViewById<Button>(R.id.btnStopAlert).setOnClickListener {
@@ -460,12 +707,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun markProfileCustom() {
+        AppPrefs.setProfileCustom(this)
+        suppressControlSync = true
+        toggleProfile.clearChecked()
+        suppressControlSync = false
+        updateProfileDesc()
+    }
+
+    private fun updateProfileDesc() {
+        val res = when (AppPrefs.getActiveProfile(this)) {
+            AppPrefs.PROFILE_NIGHT -> R.string.profile_desc_night
+            AppPrefs.PROFILE_NAP -> R.string.profile_desc_nap
+            AppPrefs.PROFILE_MEETING -> R.string.profile_desc_meeting
+            else -> R.string.profile_desc_custom
+        }
+        tvProfileDesc.setText(res)
+    }
+
     private fun bindPrefSwitch(
         switchView: SwitchMaterial,
         prefKey: String,
         checkContacts: Boolean
     ) {
         switchView.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressControlSync) return@setOnCheckedChangeListener
+            markProfileCustom()
             AppPrefs.prefs(this).edit().putBoolean(prefKey, isChecked).apply()
             if (checkContacts) {
                 requestMissingPermissionsIfNeeded()
@@ -476,13 +743,102 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateDndScopeDescription(scope: String) {
         tvDndScopeDesc.text = when (scope) {
-            AppPrefs.DND_SCOPE_PRIORITY_ALARMS ->
-                "فقط در حالت Priority یا Alarms (در سکوت کامل Total Silence زنگ نزند)"
-            AppPrefs.DND_SCOPE_ALWAYS ->
-                "تا زمانی که DND Plus روشن است اجرا می‌شود، حتی اگر DND گوشی خاموش باشد"
-            else ->
-                "هر زمان DND گوشی روشن باشد (غیر از حالت عادی Allow All)"
+            AppPrefs.DND_SCOPE_PRIORITY_ALARMS -> getString(R.string.dnd_desc_priority)
+            AppPrefs.DND_SCOPE_ALWAYS -> getString(R.string.dnd_desc_always)
+            else -> getString(R.string.dnd_desc_any)
         }
+    }
+
+    private fun updateScheduleButtonsText() {
+        val start = AppPrefs.getScheduleStartMin(this)
+        val end = AppPrefs.getScheduleEndMin(this)
+        val startStr = String.format(Locale.US, "%02d:%02d", start / 60, start % 60)
+        val endStr = String.format(Locale.US, "%02d:%02d", end / 60, end % 60)
+        btnScheduleStart.text = getString(R.string.schedule_start_label, startStr)
+        btnScheduleEnd.text = getString(R.string.schedule_end_label, endStr)
+    }
+
+    private fun showExceptionsChoiceDialog() {
+        val options = arrayOf(
+            tr("لیست VIP (همیشه آلارم و روشن شدن صفحه)", "VIP Whitelist (Always alarm & wake)"),
+            tr("لیست مسدود (همیشه بی‌صدا و نادیده گرفتن)", "Muted Blocklist (Always silent)")
+        )
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.exceptions_btn))
+            .setItems(options) { _, which ->
+                showNumberListEditorDialog(isVip = (which == 0))
+            }
+            .show()
+    }
+
+    private fun showNumberListEditorDialog(isVip: Boolean) {
+        val current = if (isVip) AppPrefs.getVipNumbers(this) else AppPrefs.getMutedNumbers(this)
+        val title = if (isVip) {
+            tr("شماره‌های VIP (همیشه آلارم)", "VIP Numbers (Always Alarm)")
+        } else {
+            tr("شماره‌های مسدود (همیشه بی‌صدا)", "Muted Numbers (Always Silent)")
+        }
+
+        if (current.isEmpty()) {
+            showAddNumberDialog(isVip)
+            return
+        }
+
+        val displayItems = current.map { "✕  $it" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(displayItems) { _, idx ->
+                val updated = current.toMutableList().apply { removeAt(idx) }
+                if (isVip) AppPrefs.setVipNumbers(this, updated) else AppPrefs.setMutedNumbers(this, updated)
+                updateStatusUi()
+                showNumberListEditorDialog(isVip)
+            }
+            .setPositiveButton(tr("افزودن شماره", "Add Number")) { _, _ ->
+                showAddNumberDialog(isVip)
+            }
+            .setNegativeButton(tr("بستن", "Close"), null)
+            .show()
+    }
+
+    private fun showAddNumberDialog(isVip: Boolean) {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_PHONE
+            hint = tr("مثلاً 09123456789 یا پیش‌شماره 02188", "e.g. +98912... or prefix 02188")
+        }
+        val title = if (isVip) {
+            tr("افزودن شماره VIP", "Add VIP Number / Prefix")
+        } else {
+            tr("افزودن شماره مسدود", "Add Muted Number / Prefix")
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(
+                tr(
+                    "می‌توانید شماره کامل یا ابتدای پیش‌شماره را وارد کنید.",
+                    "Enter a full phone number or starting prefix."
+                )
+            )
+            .setView(input)
+            .setPositiveButton(tr("ذخیره", "Save")) { _, _ ->
+                val raw = input.text.toString().trim()
+                val normalized = ContactUtils.normalizePhoneForMatch(raw)
+                if (normalized.length < 3) {
+                    Toast.makeText(
+                        this,
+                        tr("حداقل ۳ رقم وارد کنید", "Enter at least 3 digits"),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    val list = (if (isVip) AppPrefs.getVipNumbers(this) else AppPrefs.getMutedNumbers(this))
+                        .toMutableList()
+                    list.add(raw)
+                    if (isVip) AppPrefs.setVipNumbers(this, list) else AppPrefs.setMutedNumbers(this, list)
+                    updateStatusUi()
+                }
+            }
+            .setNegativeButton(tr("لغو", "Cancel"), null)
+            .show()
     }
 
     override fun onResume() {
@@ -503,7 +859,7 @@ class MainActivity : AppCompatActivity() {
 
         val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
             putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALL)
-            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "انتخاب زنگ هشدار")
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, tr("انتخاب زنگ هشدار", "Choose Alarm Sound"))
             putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
             putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
             putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
@@ -547,11 +903,14 @@ class MainActivity : AppCompatActivity() {
                 ) { resultCode ->
                     val msg = when (resultCode) {
                         StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
-                            "دکمه DND Plus به نوار بالا اضافه شد"
+                            tr("دکمه DND Plus به نوار بالا اضافه شد", "DND Plus tile added to Quick Settings")
                         StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
-                            "این دکمه از قبل در نوار بالا وجود دارد"
+                            tr("این دکمه از قبل در نوار بالا وجود دارد", "Tile is already in Quick Settings")
                         else ->
-                            "می‌توانید از دکمه Edit در نوار بالای گوشی آن را اضافه کنید"
+                            tr(
+                                "می‌توانید از دکمه Edit در نوار بالای گوشی آن را اضافه کنید",
+                                "Tap Edit in Quick Settings to drag the DND Plus tile up"
+                            )
                     }
                     Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                 }
@@ -563,14 +922,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun showManualTileDialog() {
         AlertDialog.Builder(this)
-            .setTitle("افزودن دکمه به نوار بالای گوشی")
+            .setTitle(tr("افزودن دکمه به نوار بالای گوشی", "Add Quick Settings Tile"))
             .setMessage(
-                "۱. منوی بالای گوشی (کنار Wi-Fi و DND) را پایین بکشید.\n" +
-                    "۲. آیکون ویرایش (مداد / Edit) را بزنید.\n" +
-                    "۳. آیکون «DND Plus» را از پایین به بالا بکشید.\n\n" +
-                    "از این پس هر وقت خواستید بخوابید، کافیست همین یک دکمه را بزنید تا DND و قوانین شما فعال شود."
+                tr(
+                    "۱. منوی بالای گوشی (کنار Wi-Fi و DND) را پایین بکشید.\n" +
+                        "۲. آیکون ویرایش (مداد / Edit) را بزنید.\n" +
+                        "۳. آیکون «DND Plus» را از پایین به بالا بکشید.",
+                    "1. Swipe down Quick Settings (near Wi-Fi and DND).\n" +
+                        "2. Tap the Edit (pencil) icon.\n" +
+                        "3. Drag \"DND Plus\" into active tiles."
+                )
             )
-            .setPositiveButton("متوجه شدم", null)
+            .setPositiveButton(tr("متوجه شدم", "Got it"), null)
             .show()
     }
 
@@ -590,10 +953,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun permissionDisplayName(permission: String): String {
         return when (permission) {
-            Manifest.permission.READ_PHONE_STATE -> "وضعیت تماس"
-            Manifest.permission.READ_CALL_LOG -> "گزارش تماس (تشخیص شماره)"
-            Manifest.permission.READ_CONTACTS -> "مخاطبین"
-            Manifest.permission.POST_NOTIFICATIONS -> "نمایش اعلان"
+            Manifest.permission.READ_PHONE_STATE -> tr("وضعیت تماس", "Phone State")
+            Manifest.permission.READ_CALL_LOG -> tr("گزارش تماس", "Call Log")
+            Manifest.permission.READ_CONTACTS -> tr("مخاطبین", "Contacts")
+            Manifest.permission.POST_NOTIFICATIONS -> tr("نمایش اعلان", "Notifications")
             else -> permission.substringAfterLast('.')
         }
     }
@@ -609,115 +972,159 @@ class MainActivity : AppCompatActivity() {
         }
         if (missing.isEmpty()) {
             if (showAlreadyGrantedToast) {
-                Toast.makeText(this, "همه دسترسی‌های مورد نیاز فعال هستند", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    this,
+                    tr("همه دسترسی‌های مورد نیاز فعال هستند", "All required permissions are granted"),
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         } else {
             permissionLauncher.launch(missing.toTypedArray())
         }
     }
 
+    private fun updateThemeButtonLabel() {
+        val res = when (AppPrefs.getThemeMode(this)) {
+            AppPrefs.THEME_DARK -> R.string.theme_dark
+            AppPrefs.THEME_LIGHT -> R.string.theme_light
+            else -> R.string.theme_system
+        }
+        btnThemeToggle.setText(res)
+    }
+
     private fun updateStatusUi() {
+        updateThemeButtonLabel()
+        btnLangToggle.text = getString(R.string.lang_label)
+
         val prefs = AppPrefs.prefs(this)
         val enabled = AppPrefs.isEnabled(this)
         val isDnd = DndUtils.isDndEnabled(this)
 
-        tvDndBadge.text = if (isDnd) "DND فعال" else "حالت عادی"
+        tvDndBadge.text = if (isDnd) getString(R.string.dnd_active_badge) else getString(R.string.dnd_normal_badge)
         tvDndBadge.setBackgroundColor(
-            Color.parseColor(if (isDnd) "#CCFBF1" else "#E2E8F0")
+            ContextCompat.getColor(this, if (isDnd) R.color.accent_teal_bg else R.color.badge_neutral_bg)
         )
         tvDndBadge.setTextColor(
-            Color.parseColor(if (isDnd) "#0F766E" else "#334155")
+            ContextCompat.getColor(this, if (isDnd) R.color.accent_teal else R.color.badge_neutral_text)
         )
 
         if (enabled) {
-            tvServiceTitle.text = "حالت خواب فعال است"
+            tvServiceTitle.text = getString(R.string.service_active_title)
             tvServiceSub.text = buildActiveSummary()
         } else {
-            tvServiceTitle.text = "سرویس خاموش است"
-            tvServiceSub.text = "در طول روز در پس‌زمینه اجرا نمی‌شود"
+            tvServiceTitle.text = getString(R.string.service_inactive_title)
+            tvServiceSub.text = getString(R.string.service_inactive_sub)
         }
 
+        // Sleep timer UI
+        val timerEnd = AppPrefs.getSleepTimerEndMs(this)
+        val remainingMs = timerEnd - System.currentTimeMillis()
+        if (remainingMs > 0L) {
+            val mins = ceil(remainingMs / 60_000.0).toInt().coerceAtLeast(1)
+            tvTimerStatus.visibility = View.VISIBLE
+            tvTimerStatus.text = getString(R.string.timer_remaining, mins)
+        } else {
+            if (timerEnd > 0L) AppPrefs.setSleepTimerEndMs(this, 0L)
+            tvTimerStatus.visibility = View.GONE
+            suppressControlSync = true
+            toggleSleepTimer.check(R.id.btnTimerOff)
+            suppressControlSync = false
+        }
+
+        // VIP / Muted counts
+        val vipCount = AppPrefs.getVipNumbers(this).size
+        val mutedCount = AppPrefs.getMutedNumbers(this).size
+        tvExceptionsSummary.text = getString(R.string.exceptions_summary, vipCount, mutedCount)
+
+        // Permissions
         val required = AppPrefs.getRequiredRuntimePermissions(this)
         val missing = required.filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
+        val colorOk = ContextCompat.getColor(this, R.color.status_ok)
+        val colorWarn = ContextCompat.getColor(this, R.color.status_warn)
+        val colorErr = ContextCompat.getColor(this, R.color.status_err)
+        val colorNeutral = ContextCompat.getColor(this, R.color.text_secondary)
+
         when {
             required.isEmpty() -> {
-                tvPermRuntimeStatus.text = "با تنظیمات فعلی هیچ دسترسی فعالی نیاز نیست"
-                badgeRuntimePerms.text = "بدون نیاز"
-                badgeRuntimePerms.setTextColor(Color.parseColor("#64748B"))
+                tvPermRuntimeStatus.text = tr("با تنظیمات فعلی هیچ دسترسی فعالی نیاز نیست", "No runtime permissions needed right now")
+                badgeRuntimePerms.text = tr("بدون نیاز", "None")
+                badgeRuntimePerms.setTextColor(colorNeutral)
             }
             missing.isEmpty() -> {
-                val activeList = required.joinToString("، ") { permissionDisplayName(it) }
-                tvPermRuntimeStatus.text = "تایید شده: $activeList"
-                badgeRuntimePerms.text = "فعال"
-                badgeRuntimePerms.setTextColor(Color.parseColor("#0F766E"))
+                val activeList = required.joinToString(tr("، ", ", ")) { permissionDisplayName(it) }
+                tvPermRuntimeStatus.text = tr("تایید شده: $activeList", "Granted: $activeList")
+                badgeRuntimePerms.text = tr("فعال", "Active")
+                badgeRuntimePerms.setTextColor(colorOk)
             }
             else -> {
-                val missingList = missing.joinToString("، ") { permissionDisplayName(it) }
-                tvPermRuntimeStatus.text = "نیاز به تایید: $missingList"
-                badgeRuntimePerms.text = "درخواست مجوز"
-                badgeRuntimePerms.setTextColor(Color.parseColor("#DC2626"))
+                val missingList = missing.joinToString(tr("، ", ", ")) { permissionDisplayName(it) }
+                tvPermRuntimeStatus.text = tr("نیاز به تایید: $missingList", "Required: $missingList")
+                badgeRuntimePerms.text = tr("درخواست مجوز", "Grant")
+                badgeRuntimePerms.setTextColor(colorErr)
             }
         }
 
-        val hasDndPolicy = DndUtils.hasDndPolicyAccess(this)
-        if (hasDndPolicy) {
-            tvPermDndPolicyStatus.text = "تغییر خودکار DND و صدای زنگ فعال است"
-            badgeDndPolicyPerm.text = "فعال"
-            badgeDndPolicyPerm.setTextColor(Color.parseColor("#0F766E"))
+        if (DndUtils.hasDndPolicyAccess(this)) {
+            tvPermDndPolicyStatus.text = tr("تغییر خودکار DND و صدای زنگ فعال است", "Automatic DND & volume control enabled")
+            badgeDndPolicyPerm.text = tr("فعال", "Active")
+            badgeDndPolicyPerm.setTextColor(colorOk)
         } else {
-            tvPermDndPolicyStatus.text = "برای تغییر خودکار DND و صدای زنگ لمس کنید"
-            badgeDndPolicyPerm.text = "نیاز به تایید"
-            badgeDndPolicyPerm.setTextColor(Color.parseColor("#D97706"))
+            tvPermDndPolicyStatus.text = getString(R.string.dnd_policy_sub)
+            badgeDndPolicyPerm.text = tr("نیاز به تایید", "Grant")
+            badgeDndPolicyPerm.setTextColor(colorWarn)
         }
 
-        val canOverlay = Settings.canDrawOverlays(this)
-        if (canOverlay) {
-            tvPermOverlayStatus.text = "مجوز نمایش روی صفحه قفل فعال است"
-            badgeOverlayPerm.text = "فعال"
-            badgeOverlayPerm.setTextColor(Color.parseColor("#0F766E"))
+        if (Settings.canDrawOverlays(this)) {
+            tvPermOverlayStatus.text = tr("مجوز نمایش روی صفحه قفل فعال است", "Overlay above lockscreen is active")
+            badgeOverlayPerm.text = tr("فعال", "Active")
+            badgeOverlayPerm.setTextColor(colorOk)
         } else {
-            tvPermOverlayStatus.text = "برای باز شدن فوری پنجره هشدار لمس کنید"
-            badgeOverlayPerm.text = "غیرفعال"
-            badgeOverlayPerm.setTextColor(Color.parseColor("#D97706"))
+            tvPermOverlayStatus.text = getString(R.string.overlay_sub)
+            badgeOverlayPerm.text = tr("غیرفعال", "Off")
+            badgeOverlayPerm.setTextColor(colorWarn)
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val nm = getSystemService(NotificationManager::class.java)
-            val canFullScreen = nm.canUseFullScreenIntent()
-            if (canFullScreen) {
-                tvPermFullScreenStatus.text = "نمایش تمام‌صفحه روی صفحه قفل فعال است"
-                badgeFullScreenPerm.text = "فعال"
-                badgeFullScreenPerm.setTextColor(Color.parseColor("#0F766E"))
+            if (nm.canUseFullScreenIntent()) {
+                tvPermFullScreenStatus.text = tr("نمایش تمام‌صفحه روی صفحه قفل فعال است", "Full-screen lockscreen alert is active")
+                badgeFullScreenPerm.text = tr("فعال", "Active")
+                badgeFullScreenPerm.setTextColor(colorOk)
             } else {
-                tvPermFullScreenStatus.text = "برای روشن شدن صفحه هنگام قفل لمس کنید"
-                badgeFullScreenPerm.text = "غیرفعال"
-                badgeFullScreenPerm.setTextColor(Color.parseColor("#D97706"))
+                tvPermFullScreenStatus.text = getString(R.string.fullscreen_sub)
+                badgeFullScreenPerm.text = tr("غیرفعال", "Off")
+                badgeFullScreenPerm.setTextColor(colorWarn)
             }
         }
 
         val soundName = prefs.getString(AppPrefs.KEY_SOUND_NAME, null)
         val soundUri = prefs.getString(AppPrefs.KEY_SOUND_URI, null)
         tvSoundPath.text = when {
-            !soundName.isNullOrBlank() -> "صدای انتخابی: $soundName"
-            !soundUri.isNullOrBlank() -> "فایل صوتی سفارشی انتخاب شده"
-            else -> "صدای پیش‌فرض آلارم سیستم"
+            !soundName.isNullOrBlank() -> getString(R.string.sound_selected, soundName)
+            !soundUri.isNullOrBlank() -> getString(R.string.sound_custom_unnamed)
+            else -> getString(R.string.sound_default)
         }
 
-        tvEventLog.text = CallLogStore.readAll(this)
+        val logText = CallLogStore.readAll(this)
+        tvEventLog.text = if (logText == "هنوز تماسی ثبت نشده است.") {
+            getString(R.string.no_events_yet)
+        } else {
+            logText
+        }
     }
 
     private fun buildActiveSummary(): String {
         val simText = when (AppPrefs.getSimFilter(this)) {
-            AppPrefs.SIM_1_ONLY -> "سیم ۱"
-            AppPrefs.SIM_2_ONLY -> "سیم ۲"
-            else -> "هر دو سیم"
+            AppPrefs.SIM_1_ONLY -> getString(R.string.sim_short_1)
+            AppPrefs.SIM_2_ONLY -> getString(R.string.sim_short_2)
+            else -> getString(R.string.sim_short_all)
         }
         return if (AppPrefs.isCallEnabled(this)) {
-            "پایش تماس روی $simText فعال است"
+            getString(R.string.service_active_calls_on, simText)
         } else {
-            "پایش تماس متوقف شده است ($simText)"
+            getString(R.string.service_active_calls_off, simText)
         }
     }
 }

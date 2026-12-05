@@ -2,7 +2,7 @@
 
 یک اپلیکیشن اندرویدی رایگان، سبک و متن‌باز برای مدیریت کامل تماس‌های ورودی هنگام خواب یا در وضعیت **مزاحم‌نشوید (Do Not Disturb)**.
 
-تمام قوانین برنامه — از انتخاب سیم‌کارت و شرط DND گرفته تا گروه‌های مجاز تماس، صدای آلارم، بلندی زنگ و مدت پخش — مستقیماً از داخل برنامه توسط کاربر قابل شخصی‌سازی هستند و **دسترسی‌ها (Permissions) دقیقاً بر اساس گزینه‌های فعال‌شده توسط شما درخواست می‌شوند.**
+تمام قوانین برنامه — از پروفایل‌های آماده، زمان‌بندی خودکار شبانه و تماس تکراری اضطراری گرفته تا انتخاب سیم‌کارت، لیست شماره‌های VIP/مسدود، صدای آلارم، افکت صعودی (Fade-in) و تم تیره — مستقیماً از داخل برنامه قابل شخصی‌سازی هستند و **دسترسی‌ها (Permissions) دقیقاً بر اساس گزینه‌های فعال‌شده توسط شما درخواست می‌شوند.**
 
 > **نکته امنیتی و نصب آسان:** برای جلوگیری از مسدودسازی نصب توسط **Google Play Protect** هنگام نصب مستقیم APK، این برنامه هیچ دسترسی حساسی به پیامک (`RECEIVE_SMS` / `READ_SMS`)، دسترسی‌پذیری یا خواندن اعلان‌ها درخواست نمی‌کند. *(برای استثنای پیامک‌های مهم در زمان خواب می‌توانید از بخش تنظیمات بومی اندروید: `Settings → Do Not Disturb → People → Messages` استفاده کنید.)*
 
@@ -23,38 +23,48 @@
 
 ## ✨ امکانات و تنظیمات قابل شخصی‌سازی
 
-### ۱. کنترل یک‌کلیکی خواب و فیلتر سیم‌کارت
-- **دکمه سریع در نوار بالای گوشی (Quick Settings Tile):** بدون اجرای بی‌مورد در طول روز؛ هنگام خواب از منوی کشویی بالای گوشی (کنار Wi-Fi و DND) یک‌بار روی دکمه **DND Plus** بزنید تا پایش فعال شود (و با فعال بودن گزینه هماهنگ‌سازی، DND گوشی هم خودکار روشن/خاموش شود).
+### ۱. پروفایل‌های یک‌لمسی، تایمر خواب و زمان‌بندی خودکار شبانه
+- **پروفایل‌های آماده (Quick Profiles):** با یک لمس بین حالت‌های **خواب شب**، **چرت کوتاه (پخش خودکار تایمر ۱ ساعته)**، **جلسه (بدون بیدار کردن صفحه و ویبره سبک)** یا تنظیمات **سفارشی** جابه‌جا شوید.
+- **تایمر خواب (Sleep Timer):** فعال‌سازی شمارنده خاموشی خودکار (**۳۰ دقیقه**، **۱ ساعت** یا **۲ ساعت**) برای چرت‌های کوتاه تا پس از پایان زمان، حالت خواب و DND به‌صورت خودکار خاموش شوند.
+- **زمان‌بندی خودکار شبانه (Nightly Schedule):** تعیین ساعت شروع و پایان دلخواه و انتخاب روزهای هفته تا برنامه به‌طور خودکار در زمان خواب روشن و صبح خاموش شود *(سازگار با اندروید ۸ تا ۱۴+ بدون نیاز به مجوز خاص Extra Exact Alarm در اندروید ۱۳ و ۱۴)*.
+- **دکمه سریع در نوار بالای گوشی (Quick Settings Tile):** بدون اجرای بی‌مورد در طول روز؛ با یک لمس از منوی کشویی بالای گوشی (کنار Wi-Fi و DND) حالت خواب و DND سیستم را همگام کنترل کنید.
+
+### ۲. فیلتر سیم‌کارت و شرط DND
 - **انتخاب سیم‌کارت:** قابلیت تعیین پایش برای **هر دو سیم‌کارت**، **فقط سیم‌کارت ۱** یا **فقط سیم‌کارت ۲**.
-- **شرط فعال‌سازی هشدار:** انتخاب بین «فقط در حالت DND گوشی»، «فقط Priority و Alarms (به‌جز سکوت کامل Total Silence)» یا «همیشه فعال (حتی وقتی DND روشن نیست)».
+- **شرط فعال‌سازی هشدار:** انتخاب بین «فقط در حالت DND گوشی»، «فقط Priority و Alarms (به‌جز سکوت کامل Total Silence)» یا «همیشه فعال در حالت خواب».
 
-### ۲. قوانین پیشرفته برای تماس‌های ورودی
-می‌توانید دقیقاً تعیین کنید هنگام خواب یا DND، تماس چه گروه‌هایی صفحه را روشن کند و آلارم بیدارکننده پخش کند:
-- **شماره‌های Private / مخفی** (تماس‌های بدون شماره با پشتیبانی از `PHONE_STATE` + `READ_CALL_LOG`)
-- **موبایل‌های ناشناس** (شماره‌های همراه ذخیره‌نشده مثل `09...`)
-- **تلفن‌های ثابت ناشناس** (شماره‌های شهری و بین‌شهری ذخیره‌نشده)
-- **شماره‌های خدماتی / بین‌الملل** (سرشماره‌های خاص و تماس‌های خارج از کشور)
-- **مخاطبین برگزیده (Starred):** اگر بخواهید فقط مخاطبین ستاره‌دار در حالت خواب زنگ بخورند
-- **همه مخاطبین ذخیره‌شده:** قابل روشن/خاموش کردن (به‌صورت پیش‌فرض خاموش تا مخاطبین عادی مزاحم خواب نشوند)
+### ۳. تماس تکراری اضطراری + قوانین تماس + لیست VIP و مسدود
+- **عبور اضطراری تماس تکراری (Repeat Caller Bypass):** اگر شماره‌ای که در حالت عادی سایلنت است ظرف **۳، ۵ یا ۱۰ دقیقه** دو بار پشت‌سرهم زنگ بزند، آلارم اضطراری فعال می‌شود تا تماس‌های واقعی اضطراری از دست نروند.
+- **فهرست VIP (همیشه آلارم بزند):** افزودن شماره‌ها یا پیش‌شماره‌های خاص (مثلاً اعضای خانواده) که حتی در صورت سایلنت بودن همه تماس‌ها، همیشه آلارم بزنند.
+- **فهرست مسدود خواب (همیشه ساکت بماند):** افزودن شماره‌های مزاحم که حتی در صورت فعال بودن تماس تکراری یا سایر قوانین، در زمان خواب آلارم نزنند.
+- **گروه‌های مجاز تماس:** روشن/خاموش کردن جداگانه برای:
+  - **شماره‌های Private / مخفی**
+  - **موبایل‌های ناشناس** (شماره‌های همراه ذخیره‌نشده مثل `09...`)
+  - **تلفن‌های ثابت ناشناس** (شماره‌های شهری و بین‌شهری)
+  - **شماره‌های خدماتی / بین‌الملل**
+  - **مخاطبین برگزیده (Starred)**
+  - **همه مخاطبین ذخیره‌شده**
 
-### ۳. دسترسی‌های هوشمند بر اساس تنظیمات شما (Settings-Driven Permissions)
+### ۴. تم تیره، دوزبانه بودن، ولوم صعودی و کنترل‌های سخت‌افزاری
+- **تم تیره و روشن (Dark Mode):** دکمه سریع تغییر ظاهر در بالای صفحه بین حالت **خودکار (سیستم)**، **تیره (مخصوص شب)** و **روشن**.
+- **پشتیبانی دوزبانه (فارسی / English):** تغییر فوری زبان تمام رابط کاربری، اعلان‌ها و کاشی Quick Settings از داخل برنامه با دکمه بالای صفحه (`فا / EN`).
+- **صدای زنگ تدریجی / صعودی (Ascending Fade-in):** شروع ملایم صدای آلارم و افزایش نرم طی ۱۲ ثانیه تا از شوک بیدار شدن ناگهانی جلوگیری شود (قابل روشن/خاموش کردن).
+- **انتخاب استاندارد صدای آلارم:** انتخاب از زنگ‌های سیستم اندروید/شیائومی یا انتخاب مستقیم فایل صوتی (MP3).
+- **تنظیم خودکار بلندی صدای زنگ:** کاهش خودکار صدا هنگام شروع خواب (مثلاً **۴۰٪**) و بازگشت خودکار به مقدار دلخواه (مثلاً **۱۰۰٪**) پس از خاموش کردن.
+- **مدت زمان و رفتار هشدار:** مدت آلارم قابل تنظیم (**۱۰ تا ۱۲۰ ثانیه**)، بیدارسازی صفحه، ویبره و قابلیت **قطع سریع آلارم با دکمه پاور یا ولوم**.
+- **سازگار با همه گوشی‌های اندرویدی:** قابل اجرا روی تمام برندها (سامسونگ، شیائومی/پوکو/ردمی، پیکسل، وان‌پلاس و...) از **اندروید ۸.۰ تا اندروید ۱۴+**.
+
+### ۵. دسترسی‌های هوشمند بر اساس تنظیمات شما (Settings-Driven Permissions)
 برنامه هیچ مجوزی را بی‌دلیل درخواست نمی‌کند؛ لیست دسترسی‌های مورد نیاز به‌صورت لحظه‌ای بر اساس گزینه‌های انتخابی شما محاسبه می‌شود:
 - مجوز **تماس و گزارش تماس (`READ_PHONE_STATE` / `READ_CALL_LOG`)** فقط در صورت فعال بودن پایش تماس درخواست می‌شود.
 - مجوز **مخاطبین (`READ_CONTACTS`)** تنها زمانی لازم است که قوانین شما نیاز به تفکیک مخاطب از شماره ناشناس داشته باشد.
-
-### ۴. صدا، ولوم خودکار و دکمه‌های سخت‌افزاری
-- **انتخاب استاندارد صدای آلارم:** انتخاب از زنگ‌های سیستم اندروید/شیائومی یا انتخاب مستقیم فایل صوتی (MP3).
-- **تنظیم خودکار بلندی صدای زنگ:** کاهش خودکار صدا هنگام شروع خواب (مثلاً **۴۰٪**) و بازگشت خودکار به مقدار دلخواه (مثلاً **۱۰۰٪**) پس از خاموش کردن.
-- **مدت زمان آلارم قابل تنظیم:** بین **۱۰ تا ۱۲۰ ثانیه**.
-- **کنترل رفتار هشدار:** روشن/خاموش کردن بیدارسازی صفحه، ویبره و قابلیت **قطع سریع آلارم با دکمه پاور یا ولوم**.
-- **سازگار با همه گوشی‌های اندرویدی:** قابل اجرا روی تمام برندها (سامسونگ، شیائومی/پوکو/ردمی، پیکسل، وان‌پلاس و...) از **اندروید ۸.۰ تا اندروید ۱۴+**.
 
 ---
 
 ## 📱 راهنمای راه‌اندازی اولیه روی گوشی
 
-1. برنامه را باز کرده و قوانین **سیم‌کارت** و **تماس** را مطابق سلیقه خود تنظیم کنید (دسترسی‌های لازم به‌صورت خودکار درخواست می‌شوند).
-2. در بخش دسترسی‌ها، **اجازه تغییر خودکار DND** را تایید کنید تا دکمه سریع بالای گوشی و تغییر خودکار بلندی صدا کار کنند.
+1. برنامه را باز کرده و در صورت نیاز یکی از **پروفایل‌های آماده** یا قوانین **سیم‌کارت، تماس، زمان‌بندی و لیست VIP** را تنظیم کنید (دسترسی‌های لازم به‌صورت خودکار درخواست می‌شوند).
+2. در بخش دسترسی‌ها، **اجازه تغییر خودکار DND** را تایید کنید تا دکمه سریع بالای گوشی، زمان‌بندی خودکار و تغییر خودکار بلندی صدا کار کنند.
 3. مجوز **نمایش روی برنامه‌های دیگر (Overlay)** (و در اندروید ۱۴+ مجوز **اعلان تمام‌صفحه / Full Screen**) را فعال کنید تا صفحه در حالت قفل روشن شود.
 4. دکمه **«افزودن دکمه DND Plus به منوی کشویی بالای گوشی»** را بزنید تا از نوار ابزار بالای گوشی به آن دسترسی داشته باشید.
 
@@ -84,10 +94,12 @@ gradle assembleDebug
 
 ## English Overview
 
-**DND Plus** is a free, open-source native Android app (`minSdk 26` / Android 8.0+, `targetSdk 34` / Android 14+) that gives you granular control over incoming call alerts while sleeping or in Do Not Disturb mode—without requesting Play Protect-blocked SMS/Accessibility permissions.
+**DND Plus** is a free, open-source native Android app (`minSdk 26` / Android 8.0+, `targetSdk 34` / Android 14+) that gives you granular control over incoming call alerts while sleeping or in Do Not Disturb mode—without requesting Play Protect-blocked SMS or Accessibility permissions.
 
-- **Configurable SIM & DND scope:** Filter by **SIM 1**, **SIM 2**, or **Both SIMs**, and choose whether rules apply while DND is on, Priority/Alarms only, or always when Sleep Mode is enabled.
-- **Granular call filtering:** Independently allow alarms + screen wake for **Private/Hidden**, **Unknown Mobile**, **Unknown Landline**, **Service/International**, **Starred Contacts**, or **Saved Contacts**.
-- **Settings-driven runtime permissions:** Permissions such as `READ_PHONE_STATE`, `READ_CALL_LOG`, and `READ_CONTACTS` are computed and requested dynamically based on the rules you enable (with no `RECEIVE_SMS` so sideloading installs cleanly under Google Play Protect).
-- **Quick Settings Tile & hardware controls:** Toggle Sleep Mode, system DND, and automatic ring-volume lowering (`sleep %` ↔ `awake %`) with one tap from the Quick Settings shade, customize alarm duration (`10–120s`), vibration, screen wake, and dismiss alarms using the **Power** or **Volume** keys.
+- **Quick Profiles, Sleep Timer & Nightly Schedule:** Switch between **Night Sleep**, **Power Nap** (auto 1h sleep timer), **Meeting**, or **Custom** presets with one tap, start countdown timers (`30m / 1h / 2h`), or configure automatic nightly start/end times per weekday.
+- **Emergency Repeat Caller Bypass:** Automatically trigger an urgent alarm if a silent caller calls twice within a configurable `3`, `5`, or `10` minute window.
+- **VIP Whitelist & Sleep Blocklist:** Always ring for VIP numbers/prefixes, or silence unwanted blocklist numbers during sleep (blocklist overrides repeat bypass).
+- **Dark Mode & Bilingual UI (FA / EN):** Switch between Auto/Dark/Light themes and Persian/English instantly from the header bar.
+- **Ascending Fade-in Alarm & Volume Automation:** Gently ramp alarm volume over 12 seconds, auto-lower system ringtone while sleeping (`sleep %` ↔ `awake %`), pick system ringtones or MP3 files, wake the lock screen, and dismiss alarms with **Power** or **Volume** keys.
+- **Granular SIM & Caller Rules + Settings-Driven Permissions:** Filter **SIM 1 / SIM 2 / Both**, toggle **Private/Hidden**, **Unknown Mobile**, **Unknown Landline**, **Service/International**, **Starred Contacts**, and **Saved Contacts**; runtime permissions (`READ_PHONE_STATE`, `READ_CALL_LOG`, `READ_CONTACTS`) are requested strictly based on enabled rules.
 - **Download APK:** Open the **[Actions](../../actions)** tab, select the latest green **Build Android APK** run, and download **`DndPlus-debug-apk`** from **Artifacts**.

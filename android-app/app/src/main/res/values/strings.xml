@@ -1,4 +1,127 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">DND Plus</string>
+    <string name="header_subtitle">Smart call &amp; alarm management for sleep and DND</string>
+    <string name="dnd_active_badge">DND On</string>
+    <string name="dnd_normal_badge">Normal</string>
+    <string name="theme_system">Auto</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="lang_label">EN</string>
+
+    <!-- Profiles -->
+    <string name="profiles_title">Quick Profiles</string>
+    <string name="profile_night">Night Sleep</string>
+    <string name="profile_nap">Power Nap</string>
+    <string name="profile_meeting">Meeting</string>
+    <string name="profile_desc_night">Night preset: Unknown/Private calls alert, 40% auto ring, fade-in &amp; repeat bypass</string>
+    <string name="profile_desc_nap">Nap preset: 1h timer ready, Private/Unknown Mobile &amp; Starred alerts</string>
+    <string name="profile_desc_meeting">Meeting preset: Only Starred contacts &amp; repeated urgent calls (soft 15% volume)</string>
+    <string name="profile_desc_custom">Custom rules configured by you</string>
+
+    <!-- Master Sleep Card -->
+    <string name="service_active_title">Sleep Mode is active</string>
+    <string name="service_inactive_title">Service is off</string>
+    <string name="service_inactive_sub">Does not run in background during the day</string>
+    <string name="service_active_calls_on">Monitoring calls on %1$s</string>
+    <string name="service_active_calls_off">Call monitoring paused (%1$s)</string>
+    <string name="sync_dnd_title">Sync phone DND automatically</string>
+    <string name="sync_dnd_sub">Turning DND Plus on/off also toggles system Do Not Disturb</string>
+    <string name="sim_filter_title">Monitor which SIM card?</string>
+    <string name="sim_all">Both SIMs</string>
+    <string name="sim_1">SIM 1 only</string>
+    <string name="sim_2">SIM 2 only</string>
+    <string name="sim_short_all">Both SIMs</string>
+    <string name="sim_short_1">SIM 1</string>
+    <string name="sim_short_2">SIM 2</string>
+    <string name="dnd_scope_title">Alert activation condition</string>
+    <string name="dnd_scope_any">When DND On</string>
+    <string name="dnd_scope_priority">Priority/Alarms</string>
+    <string name="dnd_scope_always">Always Active</string>
+    <string name="dnd_desc_any">Alerts play whenever system Do Not Disturb is active</string>
+    <string name="dnd_desc_priority">Only in Priority or Alarms DND (stays quiet in Total Silence)</string>
+    <string name="dnd_desc_always">Active whenever DND Plus is enabled, even if system DND is off</string>
+    <string name="sleep_timer_title">Quick Sleep Timer</string>
+    <string name="timer_off">Off</string>
+    <string name="timer_30m">30 min</string>
+    <string name="timer_1h">1 hr</string>
+    <string name="timer_2h">2 hr</string>
+    <string name="timer_remaining">Auto turn-off in %1$d min</string>
+    <string name="schedule_title">Nightly auto schedule</string>
+    <string name="schedule_sub">Automatically turn Sleep Mode on &amp; off on selected days</string>
+    <string name="schedule_start_label">Start: %1$s</string>
+    <string name="schedule_end_label">End: %1$s</string>
+    <string name="add_quick_tile">Add DND Plus button to Quick Settings shade</string>
+
+    <!-- Call Rules Card -->
+    <string name="call_rules_title">Incoming Call Rules</string>
+    <string name="call_rules_sub">Choose which caller groups wake screen &amp; sound alarm</string>
+    <string name="call_private_title">Private / Hidden numbers</string>
+    <string name="call_private_sub">Withheld, unknown, or blank caller IDs</string>
+    <string name="call_mobile_title">Unknown mobile numbers</string>
+    <string name="call_mobile_sub">Unsaved mobile callers</string>
+    <string name="call_landline_title">Unknown landlines</string>
+    <string name="call_landline_sub">Unsaved local or regional fixed lines</string>
+    <string name="call_service_title">Service / International</string>
+    <string name="call_service_sub">Shortcodes, special prefixes &amp; foreign numbers</string>
+    <string name="call_starred_title">Starred contacts</string>
+    <string name="call_starred_sub">Only contacts marked as favorite</string>
+    <string name="call_saved_title">All saved contacts</string>
+    <string name="call_saved_sub">Keep off so regular contacts stay silent during sleep</string>
+    <string name="repeat_bypass_title">Repeat caller emergency bypass</string>
+    <string name="repeat_bypass_sub">Alert even muted callers if they call twice quickly</string>
+    <string name="repeat_window_label">Window:</string>
+    <string name="repeat_3m">3 min</string>
+    <string name="repeat_5m">5 min</string>
+    <string name="repeat_10m">10 min</string>
+    <string name="exceptions_btn">Manage VIP &amp; Muted Lists</string>
+    <string name="exceptions_summary">VIP (always ring): %1$d · Muted (never alarm): %2$d</string>
+
+    <!-- Audio & Behavior Card -->
+    <string name="audio_card_title">Sound, Volume &amp; Alert Behavior</string>
+    <string name="sound_default">System default alarm sound</string>
+    <string name="sound_custom_unnamed">Custom audio file selected</string>
+    <string name="sound_selected">Selected sound: %1$s</string>
+    <string name="pick_ringtone_btn">Choose Ringtone / Alarm (Standard Picker)</string>
+    <string name="pick_audio_btn">Pick Audio File (MP3)</string>
+    <string name="reset_sound_btn">Reset</string>
+    <string name="auto_vol_title">Auto adjust ring volume</string>
+    <string name="auto_vol_sub">Lower ring volume on sleep and restore after wake-up</string>
+    <string name="sleep_vol_label">Ring volume in sleep mode:</string>
+    <string name="awake_vol_label">Ring volume after turning off:</string>
+    <string name="fade_in_title">Ascending volume (Fade-in)</string>
+    <string name="fade_in_sub">Gradually raise alarm over 12s to avoid sudden shock</string>
+    <string name="alarm_duration_label">Max alarm duration:</string>
+    <string name="seconds_unit">%1$d sec</string>
+    <string name="wake_screen_title">Turn screen on during alert</string>
+    <string name="vibrate_title">Vibrate during alert</string>
+    <string name="hw_dismiss_title">Dismiss alarm with Power or Volume key</string>
+    <string name="test_alert_btn">Test Alarm &amp; Screen</string>
+    <string name="stop_alert_btn">Stop</string>
+
+    <!-- Permissions & Logs -->
+    <string name="perms_card_title">Smart Permissions &amp; System</string>
+    <string name="runtime_perms_title">Permissions needed for your settings</string>
+    <string name="checking_status">Checking status...</string>
+    <string name="dnd_policy_title">Automatic DND &amp; Volume control access</string>
+    <string name="dnd_policy_sub">Required for one-tap DND &amp; ring volume control</string>
+    <string name="overlay_title">Display over other apps (Overlay)</string>
+    <string name="overlay_sub">Allows opening alert screen above lockscreen</string>
+    <string name="fullscreen_title">Full-screen intent permission</string>
+    <string name="fullscreen_sub">Required on Android 14+ to wake lockscreen</string>
+    <string name="device_settings_title">Background &amp; battery optimization settings</string>
+    <string name="device_settings_sub">On Xiaomi/MIUI: enable Autostart &amp; Lock screen display</string>
+    <string name="open_label">Open</string>
+    <string name="event_log_title">Event Log</string>
+    <string name="clear_log_btn">Clear</string>
+    <string name="no_events_yet">No call events recorded yet.</string>
+
+    <!-- Day names short -->
+    <string name="day_sat">Sa</string>
+    <string name="day_sun">Su</string>
+    <string name="day_mon">Mo</string>
+    <string name="day_tue">Tu</string>
+    <string name="day_wed">We</string>
+    <string name="day_thu">Th</string>
+    <string name="day_fri">Fr</string>
 </resources>

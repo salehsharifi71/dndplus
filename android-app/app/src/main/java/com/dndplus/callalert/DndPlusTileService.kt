@@ -43,7 +43,13 @@ class DndPlusTileService : TileService() {
         tile.state = if (isEnabled) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.label = "DND Plus"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tile.subtitle = if (isEnabled) "حالت خواب فعال" else "خاموش"
+            val isEn = AppPrefs.getAppLanguage(this) == AppPrefs.LANG_EN
+            tile.subtitle = when {
+                isEnabled && isEn -> "Sleep Mode Active"
+                isEnabled -> "حالت خواب فعال"
+                isEn -> "Off"
+                else -> "خاموش"
+            }
         }
         tile.updateTile()
     }

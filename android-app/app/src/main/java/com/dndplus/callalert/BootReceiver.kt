@@ -6,8 +6,10 @@ import android.content.Intent
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (AppPrefs.isEnabled(context)) {
-            CallAlertService.startMonitor(context.applicationContext)
+        val appCtx = context.applicationContext
+        ScheduleManager.rescheduleAll(appCtx)
+        if (AppPrefs.isEnabled(appCtx)) {
+            CallAlertService.startMonitor(appCtx)
         }
     }
 }

@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DND Plus</string>
+    <string name="header_subtitle">مدیریت هوشمند تماس‌های ورودی در زمان خواب و DND</string>
+    <string name="dnd_active_badge">DND فعال</string>
+    <string name="dnd_normal_badge">حالت عادی</string>
+    <string name="theme_system">خودکار</string>
+    <string name="theme_light">روشن</string>
+    <string name="theme_dark">تیره</string>
+    <string name="lang_label">فا</string>
+
+    <!-- Profiles -->
+    <string name="profiles_title">پروفیل‌های آماده</string>
+    <string name="profile_night">خواب شب</string>
+    <string name="profile_nap">چرت نیمروزی</string>
+    <string name="profile_meeting">جلسه کاری</string>
+    <string name="profile_desc_night">پروفیل شب: زنگ برای ناشناس و Private، صدای ۴۰٪، شروع تدریجی و تماس تکراری</string>
+    <string name="profile_desc_nap">پروفیل چرت: آماده تایمر ۱ ساعته، هشدار Private، موبایل ناشناس و برگزیده‌ها</string>
+    <string name="profile_desc_meeting">پروفیل جلسه: فقط مخاطبین برگزیده و تماس تکراری اضطراری با صدای ملایم ۱۵٪</string>
+    <string name="profile_desc_custom">تنظیمات سفارشی انتخاب‌شده توسط شما</string>
+
+    <!-- Master Sleep Card -->
+    <string name="service_active_title">حالت خواب فعال است</string>
+    <string name="service_inactive_title">سرویس خاموش است</string>
+    <string name="service_inactive_sub">در طول روز در پس‌زمینه اجرا نمی‌شود</string>
+    <string name="service_active_calls_on">پایش تماس روی %1$s فعال است</string>
+    <string name="service_active_calls_off">پایش تماس متوقف شده است (%1$s)</string>
+    <string name="sync_dnd_title">تغییر همزمان DND گوشی</string>
+    <string name="sync_dnd_sub">با روشن/خاموش کردن DND Plus، مزاحم‌نشوید گوشی هم تغییر کند</string>
+    <string name="sim_filter_title">پایش روی کدام سیم‌کارت؟</string>
+    <string name="sim_all">هر دو سیم‌کارت</string>
+    <string name="sim_1">فقط سیم ۱</string>
+    <string name="sim_2">فقط سیم ۲</string>
+    <string name="sim_short_all">هر دو سیم</string>
+    <string name="sim_short_1">سیم ۱</string>
+    <string name="sim_short_2">سیم ۲</string>
+    <string name="dnd_scope_title">شرط فعال شدن قوانین هشدار</string>
+    <string name="dnd_scope_any">در حالت DND</string>
+    <string name="dnd_scope_priority">به‌جز سکوت کامل</string>
+    <string name="dnd_scope_always">همیشه (بی‌شرط)</string>
+    <string name="dnd_desc_any">هر زمان DND گوشی روشن باشد هشدار پخش می‌شود</string>
+    <string name="dnd_desc_priority">فقط در حالت Priority یا Alarms (در سکوت کامل زنگ نزند)</string>
+    <string name="dnd_desc_always">تا زمانی که DND Plus روشن است اجرا می‌شود، حتی اگر DND گوشی خاموش باشد</string>
+    <string name="sleep_timer_title">تایمر خواب سریع</string>
+    <string name="timer_off">خاموش</string>
+    <string name="timer_30m">۳۰ دقیقه</string>
+    <string name="timer_1h">۱ ساعت</string>
+    <string name="timer_2h">۲ ساعت</string>
+    <string name="timer_remaining">خاموشی خودکار در %1$d دقیقه دیگر</string>
+    <string name="schedule_title">زمان‌بندی خودکار شبانه</string>
+    <string name="schedule_sub">روشن و خاموش شدن خودکار در ساعت مشخص و روزهای منتخب</string>
+    <string name="schedule_start_label">شروع: %1$s</string>
+    <string name="schedule_end_label">پایان: %1$s</string>
+    <string name="add_quick_tile">افزودن دکمه DND Plus به منوی کشویی بالای گوشی</string>
+
+    <!-- Call Rules Card -->
+    <string name="call_rules_title">فیلتر و هشدار تماس‌ها</string>
+    <string name="call_rules_sub">انتخاب گروه‌هایی که صفحه را روشن و آلارم را پخش کنند</string>
+    <string name="call_private_title">شماره‌های Private / مخفی</string>
+    <string name="call_private_sub">تماس‌های بدون شماره (Unknown / Hidden)</string>
+    <string name="call_mobile_title">موبایل‌های ناشناس</string>
+    <string name="call_mobile_sub">شماره‌های همراه ذخیره‌نشده (09...)</string>
+    <string name="call_landline_title">تلفن‌های ثابت ناشناس</string>
+    <string name="call_landline_sub">شماره‌های ثابت شهری یا بین‌شهری ذخیره‌نشده</string>
+    <string name="call_service_title">شماره‌های خدماتی / بین‌الملل</string>
+    <string name="call_service_sub">کدهای کوتاه، خارج از کشور و سرشماره‌های خاص</string>
+    <string name="call_starred_title">مخاطبین برگزیده (Starred)</string>
+    <string name="call_starred_sub">فقط مخاطبینی که ستاره‌دار کرده‌اید</string>
+    <string name="call_saved_title">همه مخاطبین ذخیره‌شده</string>
+    <string name="call_saved_sub">برای بی‌صدا ماندن مخاطبین عادی، خاموش بگذارید</string>
+    <string name="repeat_bypass_title">تماس تکراری اضطراری</string>
+    <string name="repeat_bypass_sub">اگر یک شماره در چند دقیقه ۲ بار زنگ زد، حتی در سکوت آلارم بزند</string>
+    <string name="repeat_window_label">بازه تکرار:</string>
+    <string name="repeat_3m">۳ دقیقه</string>
+    <string name="repeat_5m">۵ دقیقه</string>
+    <string name="repeat_10m">۱۰ دقیقه</string>
+    <string name="exceptions_btn">مدیریت لیست VIP و مسدود</string>
+    <string name="exceptions_summary">لیست VIP (همیشه آلارم): %1$d · لیست مسدود (همیشه بی‌صدا): %2$d</string>
+
+    <!-- Audio & Behavior Card -->
+    <string name="audio_card_title">صدا، ولوم و رفتار هشدار</string>
+    <string name="sound_default">صدای پیش‌فرض آلارم سیستم</string>
+    <string name="sound_custom_unnamed">فایل صوتی سفارشی انتخاب شده</string>
+    <string name="sound_selected">صدای انتخابی: %1$s</string>
+    <string name="pick_ringtone_btn">انتخاب صدای زنگ / آلارم (استاندارد)</string>
+    <string name="pick_audio_btn">انتخاب فایل صوتی (MP3)</string>
+    <string name="reset_sound_btn">پیش‌فرض</string>
+    <string name="auto_vol_title">تنظیم خودکار بلندی صدای زنگ</string>
+    <string name="auto_vol_sub">تغییر صدا در زمان خواب و بازگشت پس از خاموشی</string>
+    <string name="sleep_vol_label">بلندی صدا در حالت خواب:</string>
+    <string name="awake_vol_label">بلندی زنگ پس از خاموش کردن:</string>
+    <string name="fade_in_title">افزایش تدریجی صدای آلارم (Fade-in)</string>
+    <string name="fade_in_sub">شروع ملایم صدا و افزایش تدریجی در ۱۲ ثانیه برای بیداری آرام</string>
+    <string name="alarm_duration_label">مدت زمان پخش حداکثری آلارم:</string>
+    <string name="seconds_unit">%1$d ثانیه</string>
+    <string name="wake_screen_title">روشن کردن صفحه هنگام هشدار</string>
+    <string name="vibrate_title">لرزش (ویبره) هنگام هشدار</string>
+    <string name="hw_dismiss_title">قطع سریع آلارم با دکمه پاور یا ولوم</string>
+    <string name="test_alert_btn">تست آلارم و صفحه</string>
+    <string name="stop_alert_btn">توقف</string>
+
+    <!-- Permissions & Logs -->
+    <string name="perms_card_title">دسترسی‌های هوشمند و سیستم</string>
+    <string name="runtime_perms_title">دسترسی‌های مورد نیاز بر اساس تنظیمات</string>
+    <string name="checking_status">بررسی وضعیت...</string>
+    <string name="dnd_policy_title">اجازه روشن/خاموش کردن خودکار DND</string>
+    <string name="dnd_policy_sub">برای عملکرد تک‌کلیکی و تغییر بلندی زنگ</string>
+    <string name="overlay_title">نمایش روی برنامه‌های دیگر (Overlay)</string>
+    <string name="overlay_sub">برای باز شدن فوری پنجره هشدار در حالت قفل</string>
+    <string name="fullscreen_title">مجوز اعلان تمام‌صفحه (Full Screen)</string>
+    <string name="fullscreen_sub">برای بیدار کردن صفحه قفل در اندروید ۱۴+</string>
+    <string name="device_settings_title">تنظیمات پس‌زمینه و باتری دستگاه</string>
+    <string name="device_settings_sub">در شیائومی: Autostart و نمایش روی صفحه قفل را فعال کنید</string>
+    <string name="open_label">باز کردن</string>
+    <string name="event_log_title">گزارش رویدادها</string>
+    <string name="clear_log_btn">پاک کردن</string>
+    <string name="no_events_yet">هنوز رویدادی ثبت نشده است.</string>
+
+    <!-- Day names short -->
+    <string name="day_sat">ش</string>
+    <string name="day_sun">ی</string>
+    <string name="day_mon">د</string>
+    <string name="day_tue">س</string>
+    <string name="day_wed">چ</string>
+    <string name="day_thu">پ</string>
+    <string name="day_fri">ج</string>
+</resources>

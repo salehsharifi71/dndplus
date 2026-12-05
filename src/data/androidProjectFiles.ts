@@ -37,6 +37,7 @@ import android.Manifest
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
+import java.util.Calendar
 
 object AppPrefs {
     const val PREFS_NAME = "dnd_plus_prefs"
@@ -56,16 +57,39 @@ object AppPrefs {
     const val KEY_CALL_STARRED_CONTACTS = "call_alert_starred_contacts"
     const val KEY_CALL_SAVED_CONTACTS = "call_alert_saved_contacts"
 
-    // Audio & Behavior
+    // Feature 1: Repeat caller bypass
+    const val KEY_REPEAT_BYPASS_ENABLED = "repeat_bypass_enabled"
+    const val KEY_REPEAT_WINDOW_MIN = "repeat_window_min"
+
+    // Feature 2: Sleep timer & nightly schedule
+    const val KEY_SLEEP_TIMER_END_MS = "sleep_timer_end_ms"
+    const val KEY_SCHEDULE_ENABLED = "schedule_enabled"
+    const val KEY_SCHEDULE_START_MIN = "schedule_start_min"
+    const val KEY_SCHEDULE_END_MIN = "schedule_end_min"
+    const val KEY_SCHEDULE_DAYS = "schedule_days"
+
+    // Feature 3: Dark theme & language
+    const val KEY_THEME_MODE = "theme_mode"
+    const val KEY_APP_LANG = "app_lang"
+
+    // Feature 4: Ascending fade-in & audio/behavior
     const val KEY_SOUND_URI = "custom_sound_uri"
     const val KEY_SOUND_NAME = "custom_sound_name"
     const val KEY_AUTO_RING_VOLUME = "auto_ring_volume"
     const val KEY_SLEEP_VOLUME_PERCENT = "sleep_volume_percent"
     const val KEY_AWAKE_VOLUME_PERCENT = "awake_volume_percent"
+    const val KEY_FADE_IN_ENABLED = "fade_in_enabled"
     const val KEY_ALARM_DURATION_SEC = "alarm_duration_sec"
     const val KEY_WAKE_SCREEN = "wake_screen"
     const val KEY_ALERT_VIBRATE = "alert_vibrate"
     const val KEY_HARDWARE_KEY_DISMISS = "hardware_key_dismiss"
+
+    // Feature 5: Profiles
+    const val KEY_ACTIVE_PROFILE = "active_profile"
+
+    // Feature 6: VIP whitelist & muted blocklist
+    const val KEY_VIP_NUMBERS = "vip_numbers"
+    const val KEY_MUTED_NUMBERS = "muted_numbers"
 
     // Enumerations
     const val SIM_ALL = "all"
@@ -76,9 +100,26 @@ object AppPrefs {
     const val DND_SCOPE_PRIORITY_ALARMS = "priority_and_alarms"
     const val DND_SCOPE_ALWAYS = "always"
 
+    const val THEME_SYSTEM = "system"
+    const val THEME_LIGHT = "light"
+    const val THEME_DARK = "dark"
+
+    const val LANG_FA = "fa"
+    const val LANG_EN = "en"
+    const val LANG_AUTO = "auto"
+
+    const val PROFILE_NIGHT = "night"
+    const val PROFILE_NAP = "nap"
+    const val PROFILE_MEETING = "meeting"
+    const val PROFILE_CUSTOM = "custom"
+
     const val DEFAULT_SLEEP_VOLUME = 40
     const val DEFAULT_AWAKE_VOLUME = 100
     const val DEFAULT_ALARM_DURATION_SEC = ${config.wakeDurationSeconds}
+    const val DEFAULT_REPEAT_WINDOW_MIN = 5
+    const val DEFAULT_SCHEDULE_START_MIN = 23 * 60 + 30
+    const val DEFAULT_SCHEDULE_END_MIN = 7 * 60
+    const val DEFAULT_SCHEDULE_DAYS = "1,2,3,4,5,6,7"
 
     fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -90,13 +131,13 @@ object AppPrefs {
         prefs(context).getBoolean(KEY_SYNC_SYSTEM_DND, true)
 
     fun getDndScope(context: Context): String =
-        prefs(context).getString(KEY_DND_SCOPE, "${config.dndScope}") ?: "${config.dndScope}"
+        prefs(context).getString(KEY_DND_SCOPE, DND_SCOPE_NOT_ALLOW_ALL) ?: DND_SCOPE_NOT_ALLOW_ALL
 
     fun getSimFilter(context: Context): String {
         val p = prefs(context)
         val stored = p.getString(KEY_SIM_FILTER, null)
         if (stored != null) return stored
-        return if (p.getBoolean(LEGACY_KEY_SIM1_ONLY, false)) SIM_1_ONLY else "${config.simFilter}"
+        return if (p.getBoolean(LEGACY_KEY_SIM1_ONLY, false)) SIM_1_ONLY else SIM_ALL
     }
 
     fun isCallEnabled(context: Context): Boolean =
@@ -116,6 +157,49 @@ object AppPrefs {
         }
     }
 
+    fun isRepeatBypassEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_REPEAT_BYPASS_ENABLED, true)
+
+    fun getRepeatWindowMinutes(context: Context): Int =
+        prefs(context).getInt(KEY_REPEAT_WINDOW_MIN, DEFAULT_REPEAT_WINDOW_MIN).coerceIn(1, 30)
+
+    fun getSleepTimerEndMs(context: Context): Long =
+        prefs(context).getLong(KEY_SLEEP_TIMER_END_MS, 0L)
+
+    fun setSleepTimerEndMs(context: Context, endMs: Long) {
+        prefs(context).edit().putLong(KEY_SLEEP_TIMER_END_MS, endMs).apply()
+    }
+
+    fun isScheduleEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SCHEDULE_ENABLED, false)
+
+    fun getScheduleStartMin(context: Context): Int =
+        prefs(context).getInt(KEY_SCHEDULE_START_MIN, DEFAULT_SCHEDULE_START_MIN).coerceIn(0, 1439)
+
+    fun getScheduleEndMin(context: Context): Int =
+        prefs(context).getInt(KEY_SCHEDULE_END_MIN, DEFAULT_SCHEDULE_END_MIN).coerceIn(0, 1439)
+
+    fun getScheduleDays(context: Context): Set<Int> {
+        val raw = prefs(context).getString(KEY_SCHEDULE_DAYS, DEFAULT_SCHEDULE_DAYS)
+            ?: DEFAULT_SCHEDULE_DAYS
+        val parsed = raw.split(",")
+            .mapNotNull { it.trim().toIntOrNull() }
+            .filter { it in Calendar.SUNDAY..Calendar.SATURDAY }
+            .toSet()
+        return parsed.ifEmpty { setOf(1, 2, 3, 4, 5, 6, 7) }
+    }
+
+    fun setScheduleDays(context: Context, days: Set<Int>) {
+        val sorted = days.filter { it in Calendar.SUNDAY..Calendar.SATURDAY }.sorted().joinToString(",")
+        prefs(context).edit().putString(KEY_SCHEDULE_DAYS, sorted).apply()
+    }
+
+    fun getThemeMode(context: Context): String =
+        prefs(context).getString(KEY_THEME_MODE, THEME_SYSTEM) ?: THEME_SYSTEM
+
+    fun getAppLanguage(context: Context): String =
+        prefs(context).getString(KEY_APP_LANG, LANG_FA) ?: LANG_FA
+
     fun isAutoRingVolume(context: Context): Boolean =
         prefs(context).getBoolean(KEY_AUTO_RING_VOLUME, true)
 
@@ -124,6 +208,9 @@ object AppPrefs {
 
     fun getAwakeVolumePercent(context: Context): Int =
         prefs(context).getInt(KEY_AWAKE_VOLUME_PERCENT, DEFAULT_AWAKE_VOLUME).coerceIn(10, 100)
+
+    fun isFadeInEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_FADE_IN_ENABLED, true)
 
     fun getAlarmDurationSec(context: Context): Int =
         prefs(context).getInt(KEY_ALARM_DURATION_SEC, DEFAULT_ALARM_DURATION_SEC).coerceIn(10, 120)
@@ -136,6 +223,102 @@ object AppPrefs {
 
     fun isHardwareKeyDismissEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_HARDWARE_KEY_DISMISS, true)
+
+    fun getActiveProfile(context: Context): String =
+        prefs(context).getString(KEY_ACTIVE_PROFILE, PROFILE_NIGHT) ?: PROFILE_NIGHT
+
+    fun setProfileCustom(context: Context) {
+        prefs(context).edit().putString(KEY_ACTIVE_PROFILE, PROFILE_CUSTOM).apply()
+    }
+
+    fun applyProfile(context: Context, profile: String) {
+        val editor = prefs(context).edit().putString(KEY_ACTIVE_PROFILE, profile)
+        when (profile) {
+            PROFILE_NIGHT -> {
+                editor
+                    .putBoolean(KEY_SYNC_SYSTEM_DND, true)
+                    .putString(KEY_DND_SCOPE, DND_SCOPE_NOT_ALLOW_ALL)
+                    .putBoolean(KEY_CALL_ENABLED, true)
+                    .putBoolean(KEY_CALL_PRIVATE, true)
+                    .putBoolean(KEY_CALL_UNKNOWN_MOBILE, true)
+                    .putBoolean(KEY_CALL_UNKNOWN_LANDLINE, true)
+                    .putBoolean(KEY_CALL_UNKNOWN_SERVICE, true)
+                    .putBoolean(KEY_CALL_STARRED_CONTACTS, false)
+                    .putBoolean(KEY_CALL_SAVED_CONTACTS, false)
+                    .putBoolean(KEY_REPEAT_BYPASS_ENABLED, true)
+                    .putBoolean(KEY_AUTO_RING_VOLUME, true)
+                    .putInt(KEY_SLEEP_VOLUME_PERCENT, 40)
+                    .putInt(KEY_AWAKE_VOLUME_PERCENT, 100)
+                    .putBoolean(KEY_FADE_IN_ENABLED, true)
+                    .putInt(KEY_ALARM_DURATION_SEC, 45)
+                    .putBoolean(KEY_WAKE_SCREEN, true)
+                    .putBoolean(KEY_ALERT_VIBRATE, true)
+            }
+
+            PROFILE_NAP -> {
+                editor
+                    .putBoolean(KEY_SYNC_SYSTEM_DND, true)
+                    .putString(KEY_DND_SCOPE, DND_SCOPE_NOT_ALLOW_ALL)
+                    .putBoolean(KEY_CALL_ENABLED, true)
+                    .putBoolean(KEY_CALL_PRIVATE, true)
+                    .putBoolean(KEY_CALL_UNKNOWN_MOBILE, true)
+                    .putBoolean(KEY_CALL_UNKNOWN_LANDLINE, false)
+                    .putBoolean(KEY_CALL_UNKNOWN_SERVICE, false)
+                    .putBoolean(KEY_CALL_STARRED_CONTACTS, true)
+                    .putBoolean(KEY_CALL_SAVED_CONTACTS, false)
+                    .putBoolean(KEY_REPEAT_BYPASS_ENABLED, true)
+                    .putBoolean(KEY_AUTO_RING_VOLUME, true)
+                    .putInt(KEY_SLEEP_VOLUME_PERCENT, 50)
+                    .putInt(KEY_AWAKE_VOLUME_PERCENT, 100)
+                    .putBoolean(KEY_FADE_IN_ENABLED, true)
+                    .putInt(KEY_ALARM_DURATION_SEC, 30)
+                    .putBoolean(KEY_WAKE_SCREEN, true)
+                    .putBoolean(KEY_ALERT_VIBRATE, true)
+            }
+
+            PROFILE_MEETING -> {
+                editor
+                    .putBoolean(KEY_SYNC_SYSTEM_DND, true)
+                    .putString(KEY_DND_SCOPE, DND_SCOPE_NOT_ALLOW_ALL)
+                    .putBoolean(KEY_CALL_ENABLED, true)
+                    .putBoolean(KEY_CALL_PRIVATE, false)
+                    .putBoolean(KEY_CALL_UNKNOWN_MOBILE, false)
+                    .putBoolean(KEY_CALL_UNKNOWN_LANDLINE, false)
+                    .putBoolean(KEY_CALL_UNKNOWN_SERVICE, false)
+                    .putBoolean(KEY_CALL_STARRED_CONTACTS, true)
+                    .putBoolean(KEY_CALL_SAVED_CONTACTS, false)
+                    .putBoolean(KEY_REPEAT_BYPASS_ENABLED, true)
+                    .putBoolean(KEY_AUTO_RING_VOLUME, true)
+                    .putInt(KEY_SLEEP_VOLUME_PERCENT, 15)
+                    .putInt(KEY_AWAKE_VOLUME_PERCENT, 100)
+                    .putBoolean(KEY_FADE_IN_ENABLED, false)
+                    .putInt(KEY_ALARM_DURATION_SEC, 20)
+                    .putBoolean(KEY_WAKE_SCREEN, true)
+                    .putBoolean(KEY_ALERT_VIBRATE, true)
+            }
+        }
+        editor.apply()
+    }
+
+    fun getVipNumbers(context: Context): List<String> =
+        readNumberList(prefs(context).getString(KEY_VIP_NUMBERS, ""))
+
+    fun setVipNumbers(context: Context, list: List<String>) {
+        prefs(context).edit().putString(KEY_VIP_NUMBERS, list.distinct().joinToString("\\n")).apply()
+    }
+
+    fun getMutedNumbers(context: Context): List<String> =
+        readNumberList(prefs(context).getString(KEY_MUTED_NUMBERS, ""))
+
+    fun setMutedNumbers(context: Context, list: List<String>) {
+        prefs(context).edit().putString(KEY_MUTED_NUMBERS, list.distinct().joinToString("\\n")).apply()
+    }
+
+    private fun readNumberList(raw: String?): List<String> =
+        raw.orEmpty()
+            .split("\\n", ",")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
 
     fun isContactsPermissionNeeded(context: Context): Boolean {
         val p = prefs(context)
@@ -276,13 +459,16 @@ import android.net.Uri
 import android.provider.ContactsContract
 import androidx.core.content.ContextCompat
 
-enum class CallerCategory(val labelFa: String) {
-    PRIVATE("شماره Private / مخفی"),
-    STARRED_CONTACT("مخاطب برگزیده"),
-    SAVED_CONTACT("مخاطب ذخیره‌شده"),
-    UNKNOWN_MOBILE("موبایل ناشناس"),
-    UNKNOWN_LANDLINE("تلفن ثابت ناشناس"),
-    UNKNOWN_SERVICE("خدماتی / بین‌الملل")
+enum class CallerCategory(val labelFa: String, val labelEn: String) {
+    PRIVATE("شماره Private / مخفی", "Private / Hidden Number"),
+    STARRED_CONTACT("مخاطب برگزیده", "Starred Contact"),
+    SAVED_CONTACT("مخاطب ذخیره‌شده", "Saved Contact"),
+    UNKNOWN_MOBILE("موبایل ناشناس", "Unknown Mobile"),
+    UNKNOWN_LANDLINE("تلفن ثابت ناشناس", "Unknown Landline"),
+    UNKNOWN_SERVICE("خدماتی / بین‌الملل", "Service / International");
+
+    fun label(context: Context): String =
+        if (AppPrefs.getAppLanguage(context) == AppPrefs.LANG_EN) labelEn else labelFa
 }
 
 data class CallerClassification(
@@ -304,6 +490,34 @@ object ContactUtils {
             normalized == "withheld" ||
             normalized == "-1" ||
             normalized == "-2"
+    }
+
+    fun normalizePhoneForMatch(rawNumber: String?): String {
+        if (rawNumber.isNullOrBlank()) return ""
+        val ascii = normalizePersianDigits(rawNumber.trim())
+        val digits = ascii.filter { it.isDigit() }
+        if (digits.isEmpty()) return ascii.lowercase()
+        return when {
+            digits.startsWith("0098") && digits.length >= 12 -> "0" + digits.substring(4)
+            digits.startsWith("98") && digits.length >= 11 -> "0" + digits.substring(2)
+            digits.startsWith("9") && digits.length == 10 && !digits.startsWith("909") -> "0$digits"
+            else -> digits
+        }
+    }
+
+    fun matchesNumberList(rawNumber: String?, entries: List<String>): Boolean {
+        if (entries.isEmpty() || isPrivateOrUnknownNumber(rawNumber)) return false
+        val normalizedCaller = normalizePhoneForMatch(rawNumber)
+        if (normalizedCaller.isBlank()) return false
+
+        return entries.any { entry ->
+            val normEntry = normalizePhoneForMatch(entry)
+            if (normEntry.length < 3) return@any false
+            normalizedCaller == normEntry ||
+                normalizedCaller.startsWith(normEntry) ||
+                (normalizedCaller.length >= 10 && normEntry.length >= 10 &&
+                    normalizedCaller.takeLast(10) == normEntry.takeLast(10))
+        }
     }
 
     fun classifyCaller(context: Context, rawNumber: String?): CallerClassification {
@@ -392,14 +606,12 @@ object ContactUtils {
             else -> digits
         }
 
-        // موبایل ایران (09xxxxxxxxx یا 9xxxxxxxxx به‌جز کد هوشمند 909)
         if ((local.startsWith("09") && local.length in 10..11) ||
             (local.startsWith("9") && !local.startsWith("909") && local.length == 10)
         ) {
             return CallerCategory.UNKNOWN_MOBILE
         }
 
-        // تلفن ثابت ایران (0xx... یا شماره 7/8 رقمی محلی یا 909...)
         if ((local.startsWith("0") && local.length >= 2 && local[1] in '1'..'8' && local.length in 9..11) ||
             (!local.startsWith("0") && !local.startsWith("1") && local.length in 7..8) ||
             (local.startsWith("909") && local.length == 10)
@@ -420,6 +632,286 @@ object ContactUtils {
             }
         }
         return sb.toString()
+    }
+}
+`;
+
+  const repeatCallerTrackerKt = `package ${config.packageName}
+
+import android.content.Context
+
+object RepeatCallerTracker {
+    private const val PREFS_REPEAT = "dnd_plus_repeat_calls"
+    private const val KEY_ENTRIES = "recent_entries"
+    private const val MAX_RETAIN_MS = 35L * 60L * 1000L
+    private const val MAX_ENTRIES = 25
+
+    @Synchronized
+    fun checkRepeatAndRecord(
+        context: Context,
+        rawNumber: String?,
+        windowMinutes: Int
+    ): Boolean {
+        if (ContactUtils.isPrivateOrUnknownNumber(rawNumber)) return false
+        val key = ContactUtils.normalizePhoneForMatch(rawNumber)
+        if (key.length < 4) return false
+
+        val now = System.currentTimeMillis()
+        val windowMs = windowMinutes.coerceIn(1, 30) * 60L * 1000L
+
+        val entries = loadEntries(context)
+            .filter { (now - it.second) <= MAX_RETAIN_MS }
+            .toMutableList()
+
+        val wasCalledRecently = entries.any { (num, ts) ->
+            num == key && (now - ts) in 4_000L..windowMs
+        }
+
+        entries.add(0, key to now)
+        saveEntries(context, entries.take(MAX_ENTRIES))
+        return wasCalledRecently
+    }
+
+    private fun loadEntries(context: Context): List<Pair<String, Long>> {
+        val raw = context.applicationContext
+            .getSharedPreferences(PREFS_REPEAT, Context.MODE_PRIVATE)
+            .getString(KEY_ENTRIES, "")
+            .orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return raw.split("\\n").mapNotNull { line ->
+            val parts = line.split("|")
+            if (parts.size != 2) null
+            else {
+                val ts = parts[1].toLongOrNull() ?: return@mapNotNull null
+                parts[0] to ts
+            }
+        }
+    }
+
+    private fun saveEntries(context: Context, list: List<Pair<String, Long>>) {
+        val serialized = list.joinToString("\\n") { "\${it.first}|\${it.second}" }
+        context.applicationContext
+            .getSharedPreferences(PREFS_REPEAT, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_ENTRIES, serialized)
+            .apply()
+    }
+}
+`;
+
+  const scheduleManagerKt = `package ${config.packageName}
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import java.util.Calendar
+
+object ScheduleManager {
+    const val ACTION_SLEEP_TIMER_END = "${config.packageName}.ACTION_SLEEP_TIMER_END"
+    const val ACTION_SCHEDULE_START = "${config.packageName}.ACTION_SCHEDULE_START"
+    const val ACTION_SCHEDULE_END = "${config.packageName}.ACTION_SCHEDULE_END"
+
+    private const val REQ_SLEEP_TIMER = 8101
+    private const val REQ_SCHEDULE_START = 8102
+    private const val REQ_SCHEDULE_END = 8103
+
+    fun startSleepTimer(context: Context, durationMinutes: Int): Long {
+        val appCtx = context.applicationContext
+        val endMs = System.currentTimeMillis() + durationMinutes * 60L * 1000L
+        AppPrefs.setSleepTimerEndMs(appCtx, endMs)
+        scheduleAlarmAt(appCtx, REQ_SLEEP_TIMER, ACTION_SLEEP_TIMER_END, endMs)
+        return endMs
+    }
+
+    fun cancelSleepTimer(context: Context) {
+        val appCtx = context.applicationContext
+        AppPrefs.setSleepTimerEndMs(appCtx, 0L)
+        cancelAlarm(appCtx, REQ_SLEEP_TIMER, ACTION_SLEEP_TIMER_END)
+    }
+
+    fun rescheduleNightlySchedule(context: Context) {
+        val appCtx = context.applicationContext
+        cancelAlarm(appCtx, REQ_SCHEDULE_START, ACTION_SCHEDULE_START)
+        cancelAlarm(appCtx, REQ_SCHEDULE_END, ACTION_SCHEDULE_END)
+
+        if (!AppPrefs.isScheduleEnabled(appCtx)) return
+
+        val days = AppPrefs.getScheduleDays(appCtx)
+        val startMin = AppPrefs.getScheduleStartMin(appCtx)
+        val endMin = AppPrefs.getScheduleEndMin(appCtx)
+
+        val nextStart = computeNextOccurrence(startMin, days, shiftEndDayForOvernight = false, startMin = startMin)
+        val nextEnd = computeNextOccurrence(endMin, days, shiftEndDayForOvernight = (endMin <= startMin), startMin = startMin)
+
+        if (nextStart != null) {
+            scheduleAlarmAt(appCtx, REQ_SCHEDULE_START, ACTION_SCHEDULE_START, nextStart)
+        }
+        if (nextEnd != null) {
+            scheduleAlarmAt(appCtx, REQ_SCHEDULE_END, ACTION_SCHEDULE_END, nextEnd)
+        }
+    }
+
+    fun rescheduleAll(context: Context) {
+        val appCtx = context.applicationContext
+        val timerEnd = AppPrefs.getSleepTimerEndMs(appCtx)
+        if (timerEnd > 0L) {
+            if (timerEnd <= System.currentTimeMillis()) {
+                AppPrefs.setSleepTimerEndMs(appCtx, 0L)
+                if (AppPrefs.isEnabled(appCtx)) {
+                    DndUtils.applySleepMode(appCtx, enableSleep = false)
+                    DndPlusTileService.requestSync(appCtx)
+                }
+            } else {
+                scheduleAlarmAt(appCtx, REQ_SLEEP_TIMER, ACTION_SLEEP_TIMER_END, timerEnd)
+            }
+        }
+        rescheduleNightlySchedule(appCtx)
+    }
+
+    private fun computeNextOccurrence(
+        targetMinuteOfDay: Int,
+        enabledDays: Set<Int>,
+        shiftEndDayForOvernight: Boolean,
+        startMin: Int
+    ): Long? {
+        if (enabledDays.isEmpty()) return null
+        val now = Calendar.getInstance()
+        val hour = targetMinuteOfDay / 60
+        val minute = targetMinuteOfDay % 60
+
+        for (offsetDays in 0..7) {
+            val candidate = (now.clone() as Calendar).apply {
+                add(Calendar.DAY_OF_YEAR, offsetDays)
+                set(Calendar.HOUR_OF_DAY, hour)
+                set(Calendar.MINUTE, minute)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            if (candidate.timeInMillis <= now.timeInMillis + 1500L) continue
+
+            val checkCal = if (shiftEndDayForOvernight && targetMinuteOfDay <= startMin) {
+                (candidate.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
+            } else {
+                candidate
+            }
+            val dayOfWeek = checkCal.get(Calendar.DAY_OF_WEEK)
+            if (enabledDays.contains(dayOfWeek)) {
+                return candidate.timeInMillis
+            }
+        }
+        return null
+    }
+
+    private fun scheduleAlarmAt(context: Context, reqCode: Int, action: String, triggerAtMs: Long) {
+        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(context, ScheduleReceiver::class.java).apply {
+            this.action = action
+        }
+        val pi = PendingIntent.getBroadcast(
+            context,
+            reqCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            am.canScheduleExactAlarms()
+        } else {
+            true
+        }
+
+        try {
+            if (canExact) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
+            } else {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
+            }
+        } catch (_: SecurityException) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
+        }
+    }
+
+    private fun cancelAlarm(context: Context, reqCode: Int, action: String) {
+        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(context, ScheduleReceiver::class.java).apply {
+            this.action = action
+        }
+        val pi = PendingIntent.getBroadcast(
+            context,
+            reqCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        am.cancel(pi)
+    }
+}
+`;
+
+  const scheduleReceiverKt = `package ${config.packageName}
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+
+class ScheduleReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val appCtx = context.applicationContext
+        when (intent.action) {
+            ScheduleManager.ACTION_SLEEP_TIMER_END -> {
+                AppPrefs.setSleepTimerEndMs(appCtx, 0L)
+                DndUtils.applySleepMode(appCtx, enableSleep = false)
+                DndPlusTileService.requestSync(appCtx)
+                CallLogStore.append(appCtx, "TIMER END -> حالت خواب و DND خاموش شد")
+            }
+
+            ScheduleManager.ACTION_SCHEDULE_START -> {
+                DndUtils.applySleepMode(appCtx, enableSleep = true)
+                DndPlusTileService.requestSync(appCtx)
+                ScheduleManager.rescheduleNightlySchedule(appCtx)
+                CallLogStore.append(appCtx, "SCHEDULE START -> حالت خواب خودکار فعال شد")
+            }
+
+            ScheduleManager.ACTION_SCHEDULE_END -> {
+                AppPrefs.setSleepTimerEndMs(appCtx, 0L)
+                DndUtils.applySleepMode(appCtx, enableSleep = false)
+                DndPlusTileService.requestSync(appCtx)
+                ScheduleManager.rescheduleNightlySchedule(appCtx)
+                CallLogStore.append(appCtx, "SCHEDULE END -> حالت خواب خودکار خاموش شد")
+            }
+        }
+    }
+}
+`;
+
+  const localeHelperKt = `package ${config.packageName}
+
+import android.content.Context
+import android.content.res.Configuration
+import androidx.appcompat.app.AppCompatDelegate
+import java.util.Locale
+
+object LocaleHelper {
+
+    fun applySavedTheme(context: Context) {
+        val mode = when (AppPrefs.getThemeMode(context)) {
+            AppPrefs.THEME_LIGHT -> AppCompatDelegate.MODE_NIGHT_NO
+            AppPrefs.THEME_DARK -> AppCompatDelegate.MODE_NIGHT_YES
+            else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+        }
+        AppCompatDelegate.setDefaultNightMode(mode)
+    }
+
+    fun wrap(context: Context): Context {
+        val lang = AppPrefs.getAppLanguage(context)
+        if (lang == AppPrefs.LANG_AUTO) return context
+        val locale = Locale(lang)
+        Locale.setDefault(locale)
+        val config = Configuration(context.resources.configuration)
+        config.setLocale(locale)
+        config.setLayoutDirection(locale)
+        return context.createConfigurationContext(config)
     }
 }
 `;
@@ -525,6 +1017,7 @@ object DndUtils {
             }
             CallAlertService.startMonitor(appContext)
         } else {
+            ScheduleManager.cancelSleepTimer(appContext)
             CallAlertService.stopMonitor(appContext)
             if (syncSystemDnd) {
                 dndChangedOk = setSystemDnd(appContext, enableDnd = false)
@@ -537,28 +1030,6 @@ object DndUtils {
             }
         }
         return dndChangedOk
-    }
-
-    fun getDndLabel(context: Context): String {
-        val notificationManager =
-            context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val zenMode = try {
-            Settings.Global.getInt(context.contentResolver, "zen_mode", 0)
-        } catch (_: Exception) {
-            0
-        }
-        val filterLabel = when (notificationManager.currentInterruptionFilter) {
-            NotificationManager.INTERRUPTION_FILTER_ALL -> "Allow All"
-            NotificationManager.INTERRUPTION_FILTER_PRIORITY -> "Priority Only (DND)"
-            NotificationManager.INTERRUPTION_FILTER_ALARMS -> "Alarms Only (DND)"
-            NotificationManager.INTERRUPTION_FILTER_NONE -> "Total Silence (DND)"
-            else -> "Unknown"
-        }
-        return if (zenMode != 0 && notificationManager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL) {
-            "MIUI DND فعال (zen=$zenMode)"
-        } else {
-            filterLabel
-        }
     }
 }
 `;
@@ -589,14 +1060,14 @@ class CallReceiver : BroadcastReceiver() {
 
                 val hasNumberExtra = intent.hasExtra(TelephonyManager.EXTRA_INCOMING_NUMBER)
                 if (!hasNumberExtra) {
-                    CallLogStore.append(context, "RINGING [بدون شماره] رد شد (منتظر Broadcast دوم)")
+                    CallLogStore.append(context, "RINGING [no extra] skipped")
                     return
                 }
 
                 if (!SimUtils.isMatchingSimFilter(context, intent)) {
                     val slot = SimUtils.resolveSimSlotIndex(context, intent)
-                    val simLabel = if (slot != null) "سیم‌کارت \${slot + 1}" else "سیم‌کارت دیگر"
-                    CallLogStore.append(context, "CALL SKIP -> $simLabel مطابق فیلتر انتخابی نبود")
+                    val simLabel = if (slot != null) "SIM \${slot + 1}" else "Other SIM"
+                    CallLogStore.append(context, "CALL SKIP -> $simLabel filtered out")
                     return
                 }
 
@@ -626,13 +1097,12 @@ class CallReceiver : BroadcastReceiver() {
 
     private fun handleIncomingCall(context: Context, incomingNumber: String?) {
         if (!DndUtils.isConditionMet(context)) {
-            CallLogStore.append(context, "CALL SKIP (\${incomingNumber ?: "Private"}) -> شرط DND برقرار نبود")
+            CallLogStore.append(context, "CALL SKIP (\${incomingNumber ?: "Private"}) -> DND scope not met")
             return
         }
 
+        val isEn = AppPrefs.getAppLanguage(context) == AppPrefs.LANG_EN
         val classification = ContactUtils.classifyCaller(context, incomingNumber)
-        val shouldAlert = AppPrefs.isCallCategoryEnabled(context, classification.category)
-
         val displayCaller = when {
             !classification.displayName.isNullOrBlank() && !incomingNumber.isNullOrBlank() ->
                 "\${classification.displayName}\\n$incomingNumber"
@@ -641,17 +1111,50 @@ class CallReceiver : BroadcastReceiver() {
             !incomingNumber.isNullOrBlank() ->
                 incomingNumber
             else ->
-                "شماره Private / مخفی"
+                if (isEn) "Private / Hidden Number" else "شماره Private / مخفی"
         }
-
         val shortCaller = classification.displayName ?: incomingNumber ?: "Private"
 
-        if (shouldAlert) {
-            CallLogStore.append(context, "CALL ALARM -> $shortCaller [\${classification.category.labelFa}]")
-            CallAlertService.triggerCallAlert(context, displayCaller, classification.category.labelFa)
-        } else {
-            CallLogStore.append(context, "CALL SILENT -> $shortCaller [\${classification.category.labelFa}]")
+        // 1. Check Muted blocklist first
+        if (ContactUtils.matchesNumberList(incomingNumber, AppPrefs.getMutedNumbers(context))) {
+            CallLogStore.append(context, "CALL MUTED -> $shortCaller [Blocklist]")
+            return
         }
+
+        // 2. Always track repeat timestamps for non-private callers
+        val repeatWindow = AppPrefs.getRepeatWindowMinutes(context)
+        val isRepeatUrgent = RepeatCallerTracker.checkRepeatAndRecord(context, incomingNumber, repeatWindow)
+
+        // 3. Check VIP whitelist
+        if (ContactUtils.matchesNumberList(incomingNumber, AppPrefs.getVipNumbers(context))) {
+            val vipLabel = if (isEn) "VIP Whitelist" else "فهرست VIP"
+            CallLogStore.append(context, "CALL ALARM -> $shortCaller [VIP]")
+            CallAlertService.triggerCallAlert(context, displayCaller, vipLabel)
+            return
+        }
+
+        // 4. Category rules
+        val categoryEnabled = AppPrefs.isCallCategoryEnabled(context, classification.category)
+        if (categoryEnabled) {
+            val catLabel = classification.category.label(context)
+            CallLogStore.append(context, "CALL ALARM -> $shortCaller [$catLabel]")
+            CallAlertService.triggerCallAlert(context, displayCaller, catLabel)
+            return
+        }
+
+        // 5. Emergency Repeat Caller Bypass
+        if (AppPrefs.isRepeatBypassEnabled(context) && isRepeatUrgent) {
+            val repeatLabel = if (isEn) {
+                "Repeated Urgent Call (\${repeatWindow}m)"
+            } else {
+                "تماس تکراری اضطراری (\${repeatWindow} دقیقه)"
+            }
+            CallLogStore.append(context, "CALL REPEAT BYPASS -> $shortCaller [\${repeatWindow}m]")
+            CallAlertService.triggerCallAlert(context, displayCaller, repeatLabel)
+            return
+        }
+
+        CallLogStore.append(context, "CALL SILENT -> $shortCaller [\${classification.category.label(context)}]")
     }
 }
 `;
@@ -708,6 +1211,7 @@ class CallAlertService : Service() {
     private var baselineAlarmVol = -1
     private var baselineRingVol = -1
     private var baselineMusicVol = -1
+    private var fadeInRunnable: Runnable? = null
 
     private val autoStopAlertRunnable = Runnable {
         stopActiveAlertOnly()
@@ -731,6 +1235,8 @@ class CallAlertService : Service() {
         private const val EXTRA_CALLER = "extra_caller"
         private const val EXTRA_CATEGORY = "extra_category"
         private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+        private const val FADE_IN_DURATION_MS = 12_000L
+        private const val FADE_IN_STEP_MS = 400L
 
         fun startMonitor(context: Context) {
             val intent = Intent(context, CallAlertService::class.java).apply {
@@ -748,7 +1254,9 @@ class CallAlertService : Service() {
         }
 
         fun triggerAlert(context: Context, callerDisplay: String) {
-            triggerCallAlert(context, callerDisplay, "تست / قوانین انتخابی شما")
+            val isEn = AppPrefs.getAppLanguage(context) == AppPrefs.LANG_EN
+            val cat = if (isEn) "Manual Test / Active Rules" else "تست / قوانین انتخابی شما"
+            triggerCallAlert(context, callerDisplay, cat)
         }
 
         fun triggerCallAlert(context: Context, callerDisplay: String, categoryLabel: String) {
@@ -788,13 +1296,14 @@ class CallAlertService : Service() {
 
         when (intent?.action) {
             ACTION_TRIGGER_CALL_ALERT -> {
-                val caller = intent.getStringExtra(EXTRA_CALLER) ?: "شماره ناشناس"
-                val category = intent.getStringExtra(EXTRA_CATEGORY) ?: "قوانین تماس"
+                val isEn = AppPrefs.getAppLanguage(this) == AppPrefs.LANG_EN
+                val caller = intent.getStringExtra(EXTRA_CALLER) ?: if (isEn) "Unknown Number" else "شماره ناشناس"
+                val category = intent.getStringExtra(EXTRA_CATEGORY) ?: if (isEn) "Call Rules" else "قوانین تماس"
                 startFullAlarmSession(
-                    badge = "تماس ورودی در حالت خواب",
+                    badge = if (isEn) "Incoming call in Sleep Mode" else "تماس ورودی در حالت خواب",
                     caller = caller,
                     category = category,
-                    notifTitle = "هشدار تماس ($category)"
+                    notifTitle = if (isEn) "Call Alert ($category)" else "هشدار تماس ($category)"
                 )
             }
 
@@ -874,21 +1383,21 @@ class CallAlertService : Service() {
                 when (intent.action) {
                     Intent.ACTION_SCREEN_OFF -> {
                         if (elapsed > 600L) {
-                            CallLogStore.append(context, "STOP -> دکمه پاور (خاموش شدن صفحه)")
+                            CallLogStore.append(context, "STOP -> Power key (screen off)")
                             stopActiveAlertOnly()
                         }
                     }
 
                     Intent.ACTION_SCREEN_ON -> {
                         if (elapsed > 1500L) {
-                            CallLogStore.append(context, "STOP -> دکمه پاور (روشن شدن صفحه)")
+                            CallLogStore.append(context, "STOP -> Power key (screen on)")
                             stopActiveAlertOnly()
                         }
                     }
 
                     ACTION_VOLUME_CHANGED -> {
                         if (elapsed > 500L) {
-                            CallLogStore.append(context, "STOP -> دکمه ولوم")
+                            CallLogStore.append(context, "STOP -> Volume button")
                             stopActiveAlertOnly()
                         }
                     }
@@ -915,7 +1424,7 @@ class CallAlertService : Service() {
                 val elapsed = SystemClock.elapsedRealtime() - alertTriggerElapsedMs
                 if (elapsed <= 500L) return
                 if (hasAnyStreamVolumeChanged()) {
-                    CallLogStore.append(this@CallAlertService, "STOP -> تغییر ولوم")
+                    CallLogStore.append(this@CallAlertService, "STOP -> Volume changed")
                     stopActiveAlertOnly()
                 }
             }
@@ -985,6 +1494,7 @@ class CallAlertService : Service() {
         wakeDurationMs: Long
     ) {
         val shouldWakeScreen = AppPrefs.isWakeScreenEnabled(this)
+        val isEn = AppPrefs.getAppLanguage(this) == AppPrefs.LANG_EN
 
         val fullScreenIntent = Intent(this, IncomingAlertActivity::class.java).apply {
             putExtra(IncomingAlertActivity.EXTRA_CALLER_TEXT, caller)
@@ -1022,7 +1532,7 @@ class CallAlertService : Service() {
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(fullScreenPendingIntent)
-            .addAction(android.R.drawable.ic_media_pause, "قطع", stopPendingIntent)
+            .addAction(android.R.drawable.ic_media_pause, if (isEn) "Stop" else "قطع", stopPendingIntent)
             .setAutoCancel(true)
 
         if (shouldWakeScreen) {
@@ -1081,11 +1591,13 @@ class CallAlertService : Service() {
         val customUriString = AppPrefs.prefs(this).getString(AppPrefs.KEY_SOUND_URI, null)
         val autoRingVol = AppPrefs.isAutoRingVolume(this)
         val sleepVolPercent = AppPrefs.getSleepVolumePercent(this)
-        val playerVolume = if (autoRingVol) {
+        val targetVolume = if (autoRingVol) {
             (sleepVolPercent / 100f).coerceIn(0.05f, 1.0f)
         } else {
             1.0f
         }
+        val fadeIn = AppPrefs.isFadeInEnabled(this)
+        val initialVolume = if (fadeIn) (targetVolume * 0.15f).coerceAtLeast(0.04f) else targetVolume
 
         val player = MediaPlayer()
         try {
@@ -1108,14 +1620,46 @@ class CallAlertService : Service() {
             }
 
             player.isLooping = true
-            player.setVolume(playerVolume, playerVolume)
+            player.setVolume(initialVolume, initialVolume)
             player.prepare()
             player.start()
             mediaPlayer = player
+
+            if (fadeIn && initialVolume < targetVolume) {
+                startFadeInRamp(initialVolume, targetVolume)
+            }
         } catch (e: Exception) {
             CallLogStore.append(this, "MediaPlayer error: \${e.message}")
             player.release()
         }
+    }
+
+    private fun startFadeInRamp(startVol: Float, targetVol: Float) {
+        stopFadeInRamp()
+        val startElapsed = SystemClock.elapsedRealtime()
+        val runnable = object : Runnable {
+            override fun run() {
+                val mp = mediaPlayer ?: return
+                if (!isAlertActive) return
+                val elapsed = SystemClock.elapsedRealtime() - startElapsed
+                val progress = (elapsed.toFloat() / FADE_IN_DURATION_MS).coerceIn(0f, 1f)
+                val vol = startVol + (targetVol - startVol) * progress
+                try {
+                    mp.setVolume(vol, vol)
+                } catch (_: Exception) {
+                }
+                if (progress < 1f) {
+                    mainHandler.postDelayed(this, FADE_IN_STEP_MS)
+                }
+            }
+        }
+        fadeInRunnable = runnable
+        mainHandler.postDelayed(runnable, FADE_IN_STEP_MS)
+    }
+
+    private fun stopFadeInRamp() {
+        fadeInRunnable?.let { mainHandler.removeCallbacks(it) }
+        fadeInRunnable = null
     }
 
     @Suppress("DEPRECATION")
@@ -1169,6 +1713,7 @@ class CallAlertService : Service() {
     }
 
     private fun stopMediaPlayer() {
+        stopFadeInRamp()
         mediaPlayer?.let { mp ->
             try {
                 if (mp.isPlaying) mp.stop()
@@ -1231,6 +1776,7 @@ class CallAlertService : Service() {
     }
 
     private fun buildMonitorNotification(): Notification {
+        val isEn = AppPrefs.getAppLanguage(this) == AppPrefs.LANG_EN
         val openIntent = Intent(this, MainActivity::class.java)
         val openPending = PendingIntent.getActivity(
             this,
@@ -1242,7 +1788,7 @@ class CallAlertService : Service() {
         return NotificationCompat.Builder(this, MONITOR_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.sym_call_incoming)
             .setContentTitle("DND Plus")
-            .setContentText("فعال")
+            .setContentText(if (isEn) "Active" else "فعال")
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setShowWhen(false)
             .setOngoing(true)
@@ -1298,7 +1844,12 @@ class IncomingAlertActivity : AppCompatActivity() {
         }
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleHelper.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        LocaleHelper.applySavedTheme(this)
         super.onCreate(savedInstanceState)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -1316,7 +1867,10 @@ class IncomingAlertActivity : AppCompatActivity() {
         setContentView(R.layout.activity_incoming_alert)
         bindIntentData(intent)
 
-        findViewById<Button>(R.id.btnDismissAlert).setOnClickListener {
+        val btnDismiss = findViewById<Button>(R.id.btnDismissAlert)
+        val isEn = AppPrefs.getAppLanguage(this) == AppPrefs.LANG_EN
+        btnDismiss.text = if (isEn) "Dismiss Alarm" else "قطع آلارم"
+        btnDismiss.setOnClickListener {
             CallAlertService.stopAlert(this)
             finish()
         }
@@ -1331,19 +1885,25 @@ class IncomingAlertActivity : AppCompatActivity() {
     }
 
     private fun bindIntentData(intent: Intent) {
-        val caller = intent.getStringExtra(EXTRA_CALLER_TEXT) ?: "شماره ناشناس"
-        val badge = intent.getStringExtra(EXTRA_BADGE_TEXT) ?: "تماس ورودی در حالت خواب"
-        val category = intent.getStringExtra(EXTRA_CATEGORY_TEXT) ?: "مطابق قوانین هشدار شما"
+        val isEn = AppPrefs.getAppLanguage(this) == AppPrefs.LANG_EN
+        val caller = intent.getStringExtra(EXTRA_CALLER_TEXT) ?: if (isEn) "Unknown Number" else "شماره ناشناس"
+        val badge = intent.getStringExtra(EXTRA_BADGE_TEXT) ?: if (isEn) "Incoming Call in Sleep Mode" else "تماس ورودی در حالت خواب"
+        val category = intent.getStringExtra(EXTRA_CATEGORY_TEXT) ?: if (isEn) "Alert Rule Matched" else "مطابق قوانین هشدار شما"
 
         findViewById<TextView>(R.id.tvAlertBadge).text = badge
         findViewById<TextView>(R.id.tvAlertCaller).text = caller
         findViewById<TextView>(R.id.tvAlertCategory).text = category
 
         findViewById<TextView>(R.id.tvDismissHint).text =
-            if (AppPrefs.isHardwareKeyDismissEnabled(this)) {
-                "برای قطع صدا کلید پاور، ولوم یا دکمه زیر را بزنید"
-            } else {
-                "برای قطع صدا دکمه زیر را لمس کنید"
+            when {
+                AppPrefs.isHardwareKeyDismissEnabled(this) && isEn ->
+                    "Press Power, Volume keys, or button below to dismiss"
+                AppPrefs.isHardwareKeyDismissEnabled(this) ->
+                    "برای قطع صدا کلید پاور، ولوم یا دکمه زیر را بزنید"
+                isEn ->
+                    "Tap the button below to dismiss"
+                else ->
+                    "برای قطع صدا دکمه زیر را لمس کنید"
             }
     }
 
@@ -1472,7 +2032,13 @@ class DndPlusTileService : TileService() {
         tile.state = if (isEnabled) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.label = "DND Plus"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            tile.subtitle = if (isEnabled) "حالت خواب فعال" else "خاموش"
+            val isEn = AppPrefs.getAppLanguage(this) == AppPrefs.LANG_EN
+            tile.subtitle = when {
+                isEnabled && isEn -> "Sleep Mode Active"
+                isEnabled -> "حالت خواب فعال"
+                isEn -> "Off"
+                else -> "خاموش"
+            }
         }
         tile.updateTile()
     }
@@ -1487,8 +2053,10 @@ import android.content.Intent
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (AppPrefs.isEnabled(context)) {
-            CallAlertService.startMonitor(context.applicationContext)
+        val appCtx = context.applicationContext
+        ScheduleManager.rescheduleAll(appCtx)
+        if (AppPrefs.isEnabled(appCtx)) {
+            CallAlertService.startMonitor(appCtx)
         }
     }
 }
@@ -1500,10 +2068,11 @@ import android.Manifest
 import android.app.Activity
 import android.app.NotificationManager
 import android.app.StatusBarManager
+import android.app.TimePickerDialog
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.graphics.drawable.Icon
 import android.media.RingtoneManager
 import android.net.Uri
@@ -1511,8 +2080,10 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.text.InputType
 import android.view.View
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
@@ -1522,12 +2093,24 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.switchmaterial.SwitchMaterial
+import java.util.Calendar
+import java.util.Locale
+import kotlin.math.ceil
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var btnLangToggle: MaterialButton
+    private lateinit var btnThemeToggle: MaterialButton
     private lateinit var tvDndBadge: TextView
+
+    // Profiles
+    private lateinit var toggleProfile: MaterialButtonToggleGroup
+    private lateinit var tvProfileDesc: TextView
+
+    // Master & Schedule
     private lateinit var tvServiceTitle: TextView
     private lateinit var tvServiceSub: TextView
     private lateinit var switchEnable: SwitchMaterial
@@ -1535,8 +2118,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var toggleSimFilter: MaterialButtonToggleGroup
     private lateinit var toggleDndScope: MaterialButtonToggleGroup
     private lateinit var tvDndScopeDesc: TextView
+    private lateinit var tvTimerStatus: TextView
+    private lateinit var toggleSleepTimer: MaterialButtonToggleGroup
+    private lateinit var switchScheduleEnabled: SwitchMaterial
+    private lateinit var layoutScheduleOptions: LinearLayout
+    private lateinit var btnScheduleStart: MaterialButton
+    private lateinit var btnScheduleEnd: MaterialButton
+    private lateinit var toggleScheduleDays: MaterialButtonToggleGroup
 
-    // Call filters
+    // Call filters, repeat bypass & exceptions
     private lateinit var switchCallEnabled: SwitchMaterial
     private lateinit var layoutCallOptions: LinearLayout
     private lateinit var switchCallPrivate: SwitchMaterial
@@ -1545,6 +2135,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var switchCallUnknownService: SwitchMaterial
     private lateinit var switchCallStarred: SwitchMaterial
     private lateinit var switchCallSaved: SwitchMaterial
+    private lateinit var switchRepeatBypass: SwitchMaterial
+    private lateinit var layoutRepeatWindow: LinearLayout
+    private lateinit var toggleRepeatWindow: MaterialButtonToggleGroup
+    private lateinit var tvExceptionsSummary: TextView
 
     // Audio & Behavior
     private lateinit var tvSoundPath: TextView
@@ -1554,6 +2148,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var seekSleepVolume: SeekBar
     private lateinit var tvAwakeVolumeValue: TextView
     private lateinit var seekAwakeVolume: SeekBar
+    private lateinit var switchFadeIn: SwitchMaterial
     private lateinit var tvAlarmDurationValue: TextView
     private lateinit var seekAlarmDuration: SeekBar
     private lateinit var switchWakeScreen: SwitchMaterial
@@ -1574,6 +2169,19 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvEventLog: TextView
 
     private var suppressMasterSwitchListener = false
+    private var suppressControlSync = false
+
+    private val dayButtonsMap by lazy {
+        mapOf(
+            R.id.btnDaySat to Calendar.SATURDAY,
+            R.id.btnDaySun to Calendar.SUNDAY,
+            R.id.btnDayMon to Calendar.MONDAY,
+            R.id.btnDayTue to Calendar.TUESDAY,
+            R.id.btnDayWed to Calendar.WEDNESDAY,
+            R.id.btnDayThu to Calendar.THURSDAY,
+            R.id.btnDayFri to Calendar.FRIDAY
+        )
+    }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -1600,13 +2208,13 @@ class MainActivity : AppCompatActivity() {
                 RingtoneManager.getRingtone(this, pickedUri)?.getTitle(this)
             } catch (_: Exception) {
                 null
-            } ?: resolveFileName(pickedUri) ?: "زنگ انتخاب‌شده"
+            } ?: resolveFileName(pickedUri) ?: tr("زنگ انتخاب‌شده", "Selected Ringtone")
 
             prefs.edit()
                 .putString(AppPrefs.KEY_SOUND_URI, pickedUri.toString())
                 .putString(AppPrefs.KEY_SOUND_NAME, title)
                 .apply()
-            Toast.makeText(this, "صدای آلارم ذخیره شد: $title", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, tr("صدای آلارم ذخیره شد: $title", "Saved sound: $title"), Toast.LENGTH_SHORT).show()
         } else {
             prefs.edit()
                 .remove(AppPrefs.KEY_SOUND_URI)
@@ -1627,29 +2235,44 @@ class MainActivity : AppCompatActivity() {
                 )
             } catch (_: SecurityException) {
             }
-            val displayName = resolveFileName(uri) ?: "فایل صوتی انتخاب‌شده"
+            val displayName = resolveFileName(uri) ?: tr("فایل صوتی انتخاب‌شده", "Custom Audio")
             AppPrefs.prefs(this)
                 .edit()
                 .putString(AppPrefs.KEY_SOUND_URI, uri.toString())
                 .putString(AppPrefs.KEY_SOUND_NAME, displayName)
                 .apply()
-            Toast.makeText(this, "فایل صوتی ذخیره شد", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, tr("فایل صوتی ذخیره شد", "Audio file saved"), Toast.LENGTH_SHORT).show()
             updateStatusUi()
         }
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleHelper.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        LocaleHelper.applySavedTheme(this)
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
         bindViews()
-        loadInitialState()
+        syncControlsFromPrefs()
         bindListeners()
         updateStatusUi()
     }
 
+    private fun isEn(): Boolean = AppPrefs.getAppLanguage(this) == AppPrefs.LANG_EN
+
+    private fun tr(fa: String, en: String): String = if (isEn()) en else fa
+
     private fun bindViews() {
+        btnLangToggle = findViewById(R.id.btnLangToggle)
+        btnThemeToggle = findViewById(R.id.btnThemeToggle)
         tvDndBadge = findViewById(R.id.tvDndBadge)
+
+        toggleProfile = findViewById(R.id.toggleProfile)
+        tvProfileDesc = findViewById(R.id.tvProfileDesc)
+
         tvServiceTitle = findViewById(R.id.tvServiceTitle)
         tvServiceSub = findViewById(R.id.tvServiceSub)
         switchEnable = findViewById(R.id.switchEnable)
@@ -1657,6 +2280,13 @@ class MainActivity : AppCompatActivity() {
         toggleSimFilter = findViewById(R.id.toggleSimFilter)
         toggleDndScope = findViewById(R.id.toggleDndScope)
         tvDndScopeDesc = findViewById(R.id.tvDndScopeDesc)
+        tvTimerStatus = findViewById(R.id.tvTimerStatus)
+        toggleSleepTimer = findViewById(R.id.toggleSleepTimer)
+        switchScheduleEnabled = findViewById(R.id.switchScheduleEnabled)
+        layoutScheduleOptions = findViewById(R.id.layoutScheduleOptions)
+        btnScheduleStart = findViewById(R.id.btnScheduleStart)
+        btnScheduleEnd = findViewById(R.id.btnScheduleEnd)
+        toggleScheduleDays = findViewById(R.id.toggleScheduleDays)
 
         switchCallEnabled = findViewById(R.id.switchCallEnabled)
         layoutCallOptions = findViewById(R.id.layoutCallOptions)
@@ -1666,6 +2296,10 @@ class MainActivity : AppCompatActivity() {
         switchCallUnknownService = findViewById(R.id.switchCallUnknownService)
         switchCallStarred = findViewById(R.id.switchCallStarred)
         switchCallSaved = findViewById(R.id.switchCallSaved)
+        switchRepeatBypass = findViewById(R.id.switchRepeatBypass)
+        layoutRepeatWindow = findViewById(R.id.layoutRepeatWindow)
+        toggleRepeatWindow = findViewById(R.id.toggleRepeatWindow)
+        tvExceptionsSummary = findViewById(R.id.tvExceptionsSummary)
 
         tvSoundPath = findViewById(R.id.tvSoundPath)
         switchAutoVolume = findViewById(R.id.switchAutoVolume)
@@ -1674,6 +2308,7 @@ class MainActivity : AppCompatActivity() {
         seekSleepVolume = findViewById(R.id.seekSleepVolume)
         tvAwakeVolumeValue = findViewById(R.id.tvAwakeVolumeValue)
         seekAwakeVolume = findViewById(R.id.seekAwakeVolume)
+        switchFadeIn = findViewById(R.id.switchFadeIn)
         tvAlarmDurationValue = findViewById(R.id.tvAlarmDurationValue)
         seekAlarmDuration = findViewById(R.id.seekAlarmDuration)
         switchWakeScreen = findViewById(R.id.switchWakeScreen)
@@ -1693,12 +2328,21 @@ class MainActivity : AppCompatActivity() {
         tvEventLog = findViewById(R.id.tvEventLog)
     }
 
-    private fun loadInitialState() {
+    private fun syncControlsFromPrefs() {
+        suppressControlSync = true
         val prefs = AppPrefs.prefs(this)
         val isEnabled = AppPrefs.isEnabled(this)
 
         switchEnable.isChecked = isEnabled
         switchSyncDnd.isChecked = AppPrefs.isSyncSystemDnd(this)
+
+        when (AppPrefs.getActiveProfile(this)) {
+            AppPrefs.PROFILE_NIGHT -> toggleProfile.check(R.id.btnProfileNight)
+            AppPrefs.PROFILE_NAP -> toggleProfile.check(R.id.btnProfileNap)
+            AppPrefs.PROFILE_MEETING -> toggleProfile.check(R.id.btnProfileMeeting)
+            else -> toggleProfile.clearChecked()
+        }
+        updateProfileDesc()
 
         val simCheckId = when (AppPrefs.getSimFilter(this)) {
             AppPrefs.SIM_1_ONLY -> R.id.btnSim1
@@ -1716,6 +2360,19 @@ class MainActivity : AppCompatActivity() {
         toggleDndScope.check(dndCheckId)
         updateDndScopeDescription(dndScope)
 
+        val schedEnabled = AppPrefs.isScheduleEnabled(this)
+        switchScheduleEnabled.isChecked = schedEnabled
+        layoutScheduleOptions.visibility = if (schedEnabled) View.VISIBLE else View.GONE
+        updateScheduleButtonsText()
+        val enabledDays = AppPrefs.getScheduleDays(this)
+        for ((btnId, calDay) in dayButtonsMap) {
+            if (enabledDays.contains(calDay)) {
+                toggleScheduleDays.check(btnId)
+            } else {
+                toggleScheduleDays.uncheck(btnId)
+            }
+        }
+
         val callEnabled = AppPrefs.isCallEnabled(this)
         switchCallEnabled.isChecked = callEnabled
         layoutCallOptions.visibility = if (callEnabled) View.VISIBLE else View.GONE
@@ -1725,6 +2382,15 @@ class MainActivity : AppCompatActivity() {
         switchCallUnknownService.isChecked = prefs.getBoolean(AppPrefs.KEY_CALL_UNKNOWN_SERVICE, true)
         switchCallStarred.isChecked = prefs.getBoolean(AppPrefs.KEY_CALL_STARRED_CONTACTS, false)
         switchCallSaved.isChecked = prefs.getBoolean(AppPrefs.KEY_CALL_SAVED_CONTACTS, false)
+
+        val repeatOn = AppPrefs.isRepeatBypassEnabled(this)
+        switchRepeatBypass.isChecked = repeatOn
+        layoutRepeatWindow.visibility = if (repeatOn) View.VISIBLE else View.GONE
+        when (AppPrefs.getRepeatWindowMinutes(this)) {
+            3 -> toggleRepeatWindow.check(R.id.btnRepeat3)
+            10 -> toggleRepeatWindow.check(R.id.btnRepeat10)
+            else -> toggleRepeatWindow.check(R.id.btnRepeat5)
+        }
 
         val autoVol = AppPrefs.isAutoRingVolume(this)
         val sleepVol = AppPrefs.getSleepVolumePercent(this)
@@ -1736,9 +2402,11 @@ class MainActivity : AppCompatActivity() {
         tvAwakeVolumeValue.text = "\${awakeVol}%"
         layoutVolumeSliders.visibility = if (autoVol) View.VISIBLE else View.GONE
 
+        switchFadeIn.isChecked = AppPrefs.isFadeInEnabled(this)
+
         val durationSec = AppPrefs.getAlarmDurationSec(this)
         seekAlarmDuration.progress = ((durationSec - 10) / 5).coerceIn(0, 22)
-        tvAlarmDurationValue.text = "$durationSec ثانیه"
+        tvAlarmDurationValue.text = getString(R.string.seconds_unit, durationSec)
 
         switchWakeScreen.isChecked = AppPrefs.isWakeScreenEnabled(this)
         switchVibrate.isChecked = AppPrefs.isAlertVibrateEnabled(this)
@@ -1749,13 +2417,54 @@ class MainActivity : AppCompatActivity() {
         } else {
             CallAlertService.stopMonitor(this)
         }
+        suppressControlSync = false
     }
 
     private fun bindListeners() {
         val prefs = AppPrefs.prefs(this)
 
+        btnLangToggle.setOnClickListener {
+            val next = if (AppPrefs.getAppLanguage(this) == AppPrefs.LANG_EN) {
+                AppPrefs.LANG_FA
+            } else {
+                AppPrefs.LANG_EN
+            }
+            prefs.edit().putString(AppPrefs.KEY_APP_LANG, next).apply()
+            recreate()
+        }
+
+        btnThemeToggle.setOnClickListener {
+            val next = when (AppPrefs.getThemeMode(this)) {
+                AppPrefs.THEME_SYSTEM -> AppPrefs.THEME_DARK
+                AppPrefs.THEME_DARK -> AppPrefs.THEME_LIGHT
+                else -> AppPrefs.THEME_SYSTEM
+            }
+            prefs.edit().putString(AppPrefs.KEY_THEME_MODE, next).apply()
+            LocaleHelper.applySavedTheme(this)
+            updateThemeButtonLabel()
+        }
+
+        toggleProfile.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (suppressControlSync || !isChecked) return@addOnButtonCheckedListener
+            val profile = when (checkedId) {
+                R.id.btnProfileNight -> AppPrefs.PROFILE_NIGHT
+                R.id.btnProfileNap -> AppPrefs.PROFILE_NAP
+                R.id.btnProfileMeeting -> AppPrefs.PROFILE_MEETING
+                else -> return@addOnButtonCheckedListener
+            }
+            AppPrefs.applyProfile(this, profile)
+            if (profile == AppPrefs.PROFILE_NAP) {
+                ScheduleManager.startSleepTimer(this, 60)
+                DndUtils.applySleepMode(this, enableSleep = true)
+                DndPlusTileService.requestSync(this)
+            }
+            syncControlsFromPrefs()
+            requestMissingPermissionsIfNeeded()
+            updateStatusUi()
+        }
+
         switchEnable.setOnCheckedChangeListener { _, isChecked ->
-            if (suppressMasterSwitchListener) return@setOnCheckedChangeListener
+            if (suppressMasterSwitchListener || suppressControlSync) return@setOnCheckedChangeListener
             if (isChecked) {
                 requestMissingPermissionsIfNeeded()
             }
@@ -1763,7 +2472,10 @@ class MainActivity : AppCompatActivity() {
             if (!ok && isChecked) {
                 Toast.makeText(
                     this,
-                    "برای تغییر خودکار DND، مجوز تغییر DND را در پایین صفحه تایید کنید",
+                    tr(
+                        "برای تغییر خودکار DND، مجوز تغییر DND را در پایین صفحه تایید کنید",
+                        "Grant DND access below to toggle Do Not Disturb automatically"
+                    ),
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -1772,6 +2484,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         switchSyncDnd.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressControlSync) return@setOnCheckedChangeListener
+            markProfileCustom()
             prefs.edit().putBoolean(AppPrefs.KEY_SYNC_SYSTEM_DND, isChecked).apply()
             if (isChecked && !DndUtils.hasDndPolicyAccess(this)) {
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
@@ -1779,7 +2493,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         toggleSimFilter.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (!isChecked) return@addOnButtonCheckedListener
+            if (suppressControlSync || !isChecked) return@addOnButtonCheckedListener
             val value = when (checkedId) {
                 R.id.btnSim1 -> AppPrefs.SIM_1_ONLY
                 R.id.btnSim2 -> AppPrefs.SIM_2_ONLY
@@ -1790,7 +2504,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         toggleDndScope.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (!isChecked) return@addOnButtonCheckedListener
+            if (suppressControlSync || !isChecked) return@addOnButtonCheckedListener
+            markProfileCustom()
             val scope = when (checkedId) {
                 R.id.btnDndPriority -> AppPrefs.DND_SCOPE_PRIORITY_ALARMS
                 R.id.btnDndAlways -> AppPrefs.DND_SCOPE_ALWAYS
@@ -1800,7 +2515,65 @@ class MainActivity : AppCompatActivity() {
             updateDndScopeDescription(scope)
         }
 
+        toggleSleepTimer.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (suppressControlSync || !isChecked) return@addOnButtonCheckedListener
+            val minutes = when (checkedId) {
+                R.id.btnTimer30 -> 30
+                R.id.btnTimer60 -> 60
+                R.id.btnTimer120 -> 120
+                else -> 0
+            }
+            if (minutes > 0) {
+                ScheduleManager.startSleepTimer(this, minutes)
+                if (!AppPrefs.isEnabled(this)) {
+                    suppressMasterSwitchListener = true
+                    switchEnable.isChecked = true
+                    suppressMasterSwitchListener = false
+                    DndUtils.applySleepMode(this, enableSleep = true)
+                    DndPlusTileService.requestSync(this)
+                }
+            } else {
+                ScheduleManager.cancelSleepTimer(this)
+            }
+            updateStatusUi()
+        }
+
+        switchScheduleEnabled.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressControlSync) return@setOnCheckedChangeListener
+            prefs.edit().putBoolean(AppPrefs.KEY_SCHEDULE_ENABLED, isChecked).apply()
+            layoutScheduleOptions.visibility = if (isChecked) View.VISIBLE else View.GONE
+            ScheduleManager.rescheduleNightlySchedule(this)
+        }
+
+        btnScheduleStart.setOnClickListener {
+            val cur = AppPrefs.getScheduleStartMin(this)
+            TimePickerDialog(this, { _, hour, minute ->
+                prefs.edit().putInt(AppPrefs.KEY_SCHEDULE_START_MIN, hour * 60 + minute).apply()
+                updateScheduleButtonsText()
+                ScheduleManager.rescheduleNightlySchedule(this)
+            }, cur / 60, cur % 60, true).show()
+        }
+
+        btnScheduleEnd.setOnClickListener {
+            val cur = AppPrefs.getScheduleEndMin(this)
+            TimePickerDialog(this, { _, hour, minute ->
+                prefs.edit().putInt(AppPrefs.KEY_SCHEDULE_END_MIN, hour * 60 + minute).apply()
+                updateScheduleButtonsText()
+                ScheduleManager.rescheduleNightlySchedule(this)
+            }, cur / 60, cur % 60, true).show()
+        }
+
+        toggleScheduleDays.addOnButtonCheckedListener { _, _, _ ->
+            if (suppressControlSync) return@addOnButtonCheckedListener
+            val checkedIds = toggleScheduleDays.checkedButtonIds
+            val days = checkedIds.mapNotNull { dayButtonsMap[it] }.toSet()
+            AppPrefs.setScheduleDays(this, days)
+            ScheduleManager.rescheduleNightlySchedule(this)
+        }
+
         switchCallEnabled.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressControlSync) return@setOnCheckedChangeListener
+            markProfileCustom()
             prefs.edit().putBoolean(AppPrefs.KEY_CALL_ENABLED, isChecked).apply()
             layoutCallOptions.visibility = if (isChecked) View.VISIBLE else View.GONE
             if (isChecked) requestMissingPermissionsIfNeeded()
@@ -1813,6 +2586,8 @@ class MainActivity : AppCompatActivity() {
         bindPrefSwitch(switchCallUnknownService, AppPrefs.KEY_CALL_UNKNOWN_SERVICE, checkContacts = true)
         bindPrefSwitch(switchCallStarred, AppPrefs.KEY_CALL_STARRED_CONTACTS, checkContacts = true)
         switchCallSaved.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressControlSync) return@setOnCheckedChangeListener
+            markProfileCustom()
             prefs.edit().putBoolean(AppPrefs.KEY_CALL_SAVED_CONTACTS, isChecked).apply()
             if (isChecked && !switchCallStarred.isChecked) {
                 switchCallStarred.isChecked = true
@@ -1821,13 +2596,39 @@ class MainActivity : AppCompatActivity() {
             updateStatusUi()
         }
 
+        switchRepeatBypass.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressControlSync) return@setOnCheckedChangeListener
+            markProfileCustom()
+            prefs.edit().putBoolean(AppPrefs.KEY_REPEAT_BYPASS_ENABLED, isChecked).apply()
+            layoutRepeatWindow.visibility = if (isChecked) View.VISIBLE else View.GONE
+        }
+
+        toggleRepeatWindow.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (suppressControlSync || !isChecked) return@addOnButtonCheckedListener
+            val min = when (checkedId) {
+                R.id.btnRepeat3 -> 3
+                R.id.btnRepeat10 -> 10
+                else -> 5
+            }
+            prefs.edit().putInt(AppPrefs.KEY_REPEAT_WINDOW_MIN, min).apply()
+        }
+
+        findViewById<Button>(R.id.btnManageExceptions).setOnClickListener {
+            showExceptionsChoiceDialog()
+        }
+
         switchAutoVolume.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressControlSync) return@setOnCheckedChangeListener
+            markProfileCustom()
             prefs.edit().putBoolean(AppPrefs.KEY_AUTO_RING_VOLUME, isChecked).apply()
             layoutVolumeSliders.visibility = if (isChecked) View.VISIBLE else View.GONE
             if (isChecked && !DndUtils.hasDndPolicyAccess(this)) {
                 Toast.makeText(
                     this,
-                    "برای تغییر خودکار صدای زنگ گوشی، مجوز تغییر DND لازم است",
+                    tr(
+                        "برای تغییر خودکار صدای زنگ گوشی، مجوز تغییر DND لازم است",
+                        "DND permission is required to auto-adjust ring volume"
+                    ),
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -1838,6 +2639,7 @@ class MainActivity : AppCompatActivity() {
                 val pct = (progress + 10).coerceIn(10, 100)
                 tvSleepVolumeValue.text = "\${pct}%"
                 if (fromUser) {
+                    markProfileCustom()
                     prefs.edit().putInt(AppPrefs.KEY_SLEEP_VOLUME_PERCENT, pct).apply()
                 }
             }
@@ -1858,6 +2660,7 @@ class MainActivity : AppCompatActivity() {
                 val pct = (progress + 10).coerceIn(10, 100)
                 tvAwakeVolumeValue.text = "\${pct}%"
                 if (fromUser) {
+                    markProfileCustom()
                     prefs.edit().putInt(AppPrefs.KEY_AWAKE_VOLUME_PERCENT, pct).apply()
                 }
             }
@@ -1866,11 +2669,18 @@ class MainActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
         })
 
+        switchFadeIn.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressControlSync) return@setOnCheckedChangeListener
+            markProfileCustom()
+            prefs.edit().putBoolean(AppPrefs.KEY_FADE_IN_ENABLED, isChecked).apply()
+        }
+
         seekAlarmDuration.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 val sec = (10 + progress * 5).coerceIn(10, 120)
-                tvAlarmDurationValue.text = "$sec ثانیه"
+                tvAlarmDurationValue.text = getString(R.string.seconds_unit, sec)
                 if (fromUser) {
+                    markProfileCustom()
                     prefs.edit().putInt(AppPrefs.KEY_ALARM_DURATION_SEC, sec).apply()
                 }
             }
@@ -1880,12 +2690,17 @@ class MainActivity : AppCompatActivity() {
         })
 
         switchWakeScreen.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressControlSync) return@setOnCheckedChangeListener
+            markProfileCustom()
             prefs.edit().putBoolean(AppPrefs.KEY_WAKE_SCREEN, isChecked).apply()
         }
         switchVibrate.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressControlSync) return@setOnCheckedChangeListener
+            markProfileCustom()
             prefs.edit().putBoolean(AppPrefs.KEY_ALERT_VIBRATE, isChecked).apply()
         }
         switchHardwareDismiss.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressControlSync) return@setOnCheckedChangeListener
             prefs.edit().putBoolean(AppPrefs.KEY_HARDWARE_KEY_DISMISS, isChecked).apply()
         }
 
@@ -1906,12 +2721,12 @@ class MainActivity : AppCompatActivity() {
                 .remove(AppPrefs.KEY_SOUND_URI)
                 .remove(AppPrefs.KEY_SOUND_NAME)
                 .apply()
-            Toast.makeText(this, "صدای پیش‌فرض بازیابی شد", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, tr("صدای پیش‌فرض بازیابی شد", "Default alarm restored"), Toast.LENGTH_SHORT).show()
             updateStatusUi()
         }
 
         findViewById<Button>(R.id.btnTestAlert).setOnClickListener {
-            CallAlertService.triggerAlert(this, "تست آلارم DND Plus")
+            CallAlertService.triggerAlert(this, tr("تست آلارم DND Plus", "DND Plus Alarm Test"))
         }
 
         findViewById<Button>(R.id.btnStopAlert).setOnClickListener {
@@ -1956,12 +2771,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun markProfileCustom() {
+        AppPrefs.setProfileCustom(this)
+        suppressControlSync = true
+        toggleProfile.clearChecked()
+        suppressControlSync = false
+        updateProfileDesc()
+    }
+
+    private fun updateProfileDesc() {
+        val res = when (AppPrefs.getActiveProfile(this)) {
+            AppPrefs.PROFILE_NIGHT -> R.string.profile_desc_night
+            AppPrefs.PROFILE_NAP -> R.string.profile_desc_nap
+            AppPrefs.PROFILE_MEETING -> R.string.profile_desc_meeting
+            else -> R.string.profile_desc_custom
+        }
+        tvProfileDesc.setText(res)
+    }
+
     private fun bindPrefSwitch(
         switchView: SwitchMaterial,
         prefKey: String,
         checkContacts: Boolean
     ) {
         switchView.setOnCheckedChangeListener { _, isChecked ->
+            if (suppressControlSync) return@setOnCheckedChangeListener
+            markProfileCustom()
             AppPrefs.prefs(this).edit().putBoolean(prefKey, isChecked).apply()
             if (checkContacts) {
                 requestMissingPermissionsIfNeeded()
@@ -1972,13 +2807,102 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateDndScopeDescription(scope: String) {
         tvDndScopeDesc.text = when (scope) {
-            AppPrefs.DND_SCOPE_PRIORITY_ALARMS ->
-                "فقط در حالت Priority یا Alarms (در سکوت کامل Total Silence زنگ نزند)"
-            AppPrefs.DND_SCOPE_ALWAYS ->
-                "تا زمانی که DND Plus روشن است اجرا می‌شود، حتی اگر DND گوشی خاموش باشد"
-            else ->
-                "هر زمان DND گوشی روشن باشد (غیر از حالت عادی Allow All)"
+            AppPrefs.DND_SCOPE_PRIORITY_ALARMS -> getString(R.string.dnd_desc_priority)
+            AppPrefs.DND_SCOPE_ALWAYS -> getString(R.string.dnd_desc_always)
+            else -> getString(R.string.dnd_desc_any)
         }
+    }
+
+    private fun updateScheduleButtonsText() {
+        val start = AppPrefs.getScheduleStartMin(this)
+        val end = AppPrefs.getScheduleEndMin(this)
+        val startStr = String.format(Locale.US, "%02d:%02d", start / 60, start % 60)
+        val endStr = String.format(Locale.US, "%02d:%02d", end / 60, end % 60)
+        btnScheduleStart.text = getString(R.string.schedule_start_label, startStr)
+        btnScheduleEnd.text = getString(R.string.schedule_end_label, endStr)
+    }
+
+    private fun showExceptionsChoiceDialog() {
+        val options = arrayOf(
+            tr("لیست VIP (همیشه آلارم و روشن شدن صفحه)", "VIP Whitelist (Always alarm & wake)"),
+            tr("لیست مسدود (همیشه بی‌صدا و نادیده گرفتن)", "Muted Blocklist (Always silent)")
+        )
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.exceptions_btn))
+            .setItems(options) { _, which ->
+                showNumberListEditorDialog(isVip = (which == 0))
+            }
+            .show()
+    }
+
+    private fun showNumberListEditorDialog(isVip: Boolean) {
+        val current = if (isVip) AppPrefs.getVipNumbers(this) else AppPrefs.getMutedNumbers(this)
+        val title = if (isVip) {
+            tr("شماره‌های VIP (همیشه آلارم)", "VIP Numbers (Always Alarm)")
+        } else {
+            tr("شماره‌های مسدود (همیشه بی‌صدا)", "Muted Numbers (Always Silent)")
+        }
+
+        if (current.isEmpty()) {
+            showAddNumberDialog(isVip)
+            return
+        }
+
+        val displayItems = current.map { "✕  $it" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(displayItems) { _, idx ->
+                val updated = current.toMutableList().apply { removeAt(idx) }
+                if (isVip) AppPrefs.setVipNumbers(this, updated) else AppPrefs.setMutedNumbers(this, updated)
+                updateStatusUi()
+                showNumberListEditorDialog(isVip)
+            }
+            .setPositiveButton(tr("افزودن شماره", "Add Number")) { _, _ ->
+                showAddNumberDialog(isVip)
+            }
+            .setNegativeButton(tr("بستن", "Close"), null)
+            .show()
+    }
+
+    private fun showAddNumberDialog(isVip: Boolean) {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_PHONE
+            hint = tr("مثلاً 09123456789 یا پیش‌شماره 02188", "e.g. +98912... or prefix 02188")
+        }
+        val title = if (isVip) {
+            tr("افزودن شماره VIP", "Add VIP Number / Prefix")
+        } else {
+            tr("افزودن شماره مسدود", "Add Muted Number / Prefix")
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(
+                tr(
+                    "می‌توانید شماره کامل یا ابتدای پیش‌شماره را وارد کنید.",
+                    "Enter a full phone number or starting prefix."
+                )
+            )
+            .setView(input)
+            .setPositiveButton(tr("ذخیره", "Save")) { _, _ ->
+                val raw = input.text.toString().trim()
+                val normalized = ContactUtils.normalizePhoneForMatch(raw)
+                if (normalized.length < 3) {
+                    Toast.makeText(
+                        this,
+                        tr("حداقل ۳ رقم وارد کنید", "Enter at least 3 digits"),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    val list = (if (isVip) AppPrefs.getVipNumbers(this) else AppPrefs.getMutedNumbers(this))
+                        .toMutableList()
+                    list.add(raw)
+                    if (isVip) AppPrefs.setVipNumbers(this, list) else AppPrefs.setMutedNumbers(this, list)
+                    updateStatusUi()
+                }
+            }
+            .setNegativeButton(tr("لغو", "Cancel"), null)
+            .show()
     }
 
     override fun onResume() {
@@ -1999,7 +2923,7 @@ class MainActivity : AppCompatActivity() {
 
         val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
             putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALL)
-            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "انتخاب زنگ هشدار")
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, tr("انتخاب زنگ هشدار", "Choose Alarm Sound"))
             putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
             putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
             putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
@@ -2043,11 +2967,14 @@ class MainActivity : AppCompatActivity() {
                 ) { resultCode ->
                     val msg = when (resultCode) {
                         StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
-                            "دکمه DND Plus به نوار بالا اضافه شد"
+                            tr("دکمه DND Plus به نوار بالا اضافه شد", "DND Plus tile added to Quick Settings")
                         StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
-                            "این دکمه از قبل در نوار بالا وجود دارد"
+                            tr("این دکمه از قبل در نوار بالا وجود دارد", "Tile is already in Quick Settings")
                         else ->
-                            "می‌توانید از دکمه Edit در نوار بالای گوشی آن را اضافه کنید"
+                            tr(
+                                "می‌توانید از دکمه Edit در نوار بالای گوشی آن را اضافه کنید",
+                                "Tap Edit in Quick Settings to drag the DND Plus tile up"
+                            )
                     }
                     Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                 }
@@ -2059,14 +2986,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun showManualTileDialog() {
         AlertDialog.Builder(this)
-            .setTitle("افزودن دکمه به نوار بالای گوشی")
+            .setTitle(tr("افزودن دکمه به نوار بالای گوشی", "Add Quick Settings Tile"))
             .setMessage(
-                "۱. منوی بالای گوشی (کنار Wi-Fi و DND) را پایین بکشید.\\n" +
-                    "۲. آیکون ویرایش (مداد / Edit) را بزنید.\\n" +
-                    "۳. آیکون «DND Plus» را از پایین به بالا بکشید.\\n\\n" +
-                    "از این پس هر وقت خواستید بخوابید، کافیست همین یک دکمه را بزنید تا DND و قوانین شما فعال شود."
+                tr(
+                    "۱. منوی بالای گوشی (کنار Wi-Fi و DND) را پایین بکشید.\\n" +
+                        "۲. آیکون ویرایش (مداد / Edit) را بزنید.\\n" +
+                        "۳. آیکون «DND Plus» را از پایین به بالا بکشید.",
+                    "1. Swipe down Quick Settings (near Wi-Fi and DND).\\n" +
+                        "2. Tap the Edit (pencil) icon.\\n" +
+                        "3. Drag \\"DND Plus\\" into active tiles."
+                )
             )
-            .setPositiveButton("متوجه شدم", null)
+            .setPositiveButton(tr("متوجه شدم", "Got it"), null)
             .show()
     }
 
@@ -2086,10 +3017,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun permissionDisplayName(permission: String): String {
         return when (permission) {
-            Manifest.permission.READ_PHONE_STATE -> "وضعیت تماس"
-            Manifest.permission.READ_CALL_LOG -> "گزارش تماس (تشخیص شماره)"
-            Manifest.permission.READ_CONTACTS -> "مخاطبین"
-            Manifest.permission.POST_NOTIFICATIONS -> "نمایش اعلان"
+            Manifest.permission.READ_PHONE_STATE -> tr("وضعیت تماس", "Phone State")
+            Manifest.permission.READ_CALL_LOG -> tr("گزارش تماس", "Call Log")
+            Manifest.permission.READ_CONTACTS -> tr("مخاطبین", "Contacts")
+            Manifest.permission.POST_NOTIFICATIONS -> tr("نمایش اعلان", "Notifications")
             else -> permission.substringAfterLast('.')
         }
     }
@@ -2105,115 +3036,159 @@ class MainActivity : AppCompatActivity() {
         }
         if (missing.isEmpty()) {
             if (showAlreadyGrantedToast) {
-                Toast.makeText(this, "همه دسترسی‌های مورد نیاز فعال هستند", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    this,
+                    tr("همه دسترسی‌های مورد نیاز فعال هستند", "All required permissions are granted"),
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         } else {
             permissionLauncher.launch(missing.toTypedArray())
         }
     }
 
+    private fun updateThemeButtonLabel() {
+        val res = when (AppPrefs.getThemeMode(this)) {
+            AppPrefs.THEME_DARK -> R.string.theme_dark
+            AppPrefs.THEME_LIGHT -> R.string.theme_light
+            else -> R.string.theme_system
+        }
+        btnThemeToggle.setText(res)
+    }
+
     private fun updateStatusUi() {
+        updateThemeButtonLabel()
+        btnLangToggle.text = getString(R.string.lang_label)
+
         val prefs = AppPrefs.prefs(this)
         val enabled = AppPrefs.isEnabled(this)
         val isDnd = DndUtils.isDndEnabled(this)
 
-        tvDndBadge.text = if (isDnd) "DND فعال" else "حالت عادی"
+        tvDndBadge.text = if (isDnd) getString(R.string.dnd_active_badge) else getString(R.string.dnd_normal_badge)
         tvDndBadge.setBackgroundColor(
-            Color.parseColor(if (isDnd) "#CCFBF1" else "#E2E8F0")
+            ContextCompat.getColor(this, if (isDnd) R.color.accent_teal_bg else R.color.badge_neutral_bg)
         )
         tvDndBadge.setTextColor(
-            Color.parseColor(if (isDnd) "#0F766E" else "#334155")
+            ContextCompat.getColor(this, if (isDnd) R.color.accent_teal else R.color.badge_neutral_text)
         )
 
         if (enabled) {
-            tvServiceTitle.text = "حالت خواب فعال است"
+            tvServiceTitle.text = getString(R.string.service_active_title)
             tvServiceSub.text = buildActiveSummary()
         } else {
-            tvServiceTitle.text = "سرویس خاموش است"
-            tvServiceSub.text = "در طول روز در پس‌زمینه اجرا نمی‌شود"
+            tvServiceTitle.text = getString(R.string.service_inactive_title)
+            tvServiceSub.text = getString(R.string.service_inactive_sub)
         }
 
+        // Sleep timer UI
+        val timerEnd = AppPrefs.getSleepTimerEndMs(this)
+        val remainingMs = timerEnd - System.currentTimeMillis()
+        if (remainingMs > 0L) {
+            val mins = ceil(remainingMs / 60_000.0).toInt().coerceAtLeast(1)
+            tvTimerStatus.visibility = View.VISIBLE
+            tvTimerStatus.text = getString(R.string.timer_remaining, mins)
+        } else {
+            if (timerEnd > 0L) AppPrefs.setSleepTimerEndMs(this, 0L)
+            tvTimerStatus.visibility = View.GONE
+            suppressControlSync = true
+            toggleSleepTimer.check(R.id.btnTimerOff)
+            suppressControlSync = false
+        }
+
+        // VIP / Muted counts
+        val vipCount = AppPrefs.getVipNumbers(this).size
+        val mutedCount = AppPrefs.getMutedNumbers(this).size
+        tvExceptionsSummary.text = getString(R.string.exceptions_summary, vipCount, mutedCount)
+
+        // Permissions
         val required = AppPrefs.getRequiredRuntimePermissions(this)
         val missing = required.filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
+        val colorOk = ContextCompat.getColor(this, R.color.status_ok)
+        val colorWarn = ContextCompat.getColor(this, R.color.status_warn)
+        val colorErr = ContextCompat.getColor(this, R.color.status_err)
+        val colorNeutral = ContextCompat.getColor(this, R.color.text_secondary)
+
         when {
             required.isEmpty() -> {
-                tvPermRuntimeStatus.text = "با تنظیمات فعلی هیچ دسترسی فعالی نیاز نیست"
-                badgeRuntimePerms.text = "بدون نیاز"
-                badgeRuntimePerms.setTextColor(Color.parseColor("#64748B"))
+                tvPermRuntimeStatus.text = tr("با تنظیمات فعلی هیچ دسترسی فعالی نیاز نیست", "No runtime permissions needed right now")
+                badgeRuntimePerms.text = tr("بدون نیاز", "None")
+                badgeRuntimePerms.setTextColor(colorNeutral)
             }
             missing.isEmpty() -> {
-                val activeList = required.joinToString("، ") { permissionDisplayName(it) }
-                tvPermRuntimeStatus.text = "تایید شده: $activeList"
-                badgeRuntimePerms.text = "فعال"
-                badgeRuntimePerms.setTextColor(Color.parseColor("#0F766E"))
+                val activeList = required.joinToString(tr("، ", ", ")) { permissionDisplayName(it) }
+                tvPermRuntimeStatus.text = tr("تایید شده: $activeList", "Granted: $activeList")
+                badgeRuntimePerms.text = tr("فعال", "Active")
+                badgeRuntimePerms.setTextColor(colorOk)
             }
             else -> {
-                val missingList = missing.joinToString("، ") { permissionDisplayName(it) }
-                tvPermRuntimeStatus.text = "نیاز به تایید: $missingList"
-                badgeRuntimePerms.text = "درخواست مجوز"
-                badgeRuntimePerms.setTextColor(Color.parseColor("#DC2626"))
+                val missingList = missing.joinToString(tr("، ", ", ")) { permissionDisplayName(it) }
+                tvPermRuntimeStatus.text = tr("نیاز به تایید: $missingList", "Required: $missingList")
+                badgeRuntimePerms.text = tr("درخواست مجوز", "Grant")
+                badgeRuntimePerms.setTextColor(colorErr)
             }
         }
 
-        val hasDndPolicy = DndUtils.hasDndPolicyAccess(this)
-        if (hasDndPolicy) {
-            tvPermDndPolicyStatus.text = "تغییر خودکار DND و صدای زنگ فعال است"
-            badgeDndPolicyPerm.text = "فعال"
-            badgeDndPolicyPerm.setTextColor(Color.parseColor("#0F766E"))
+        if (DndUtils.hasDndPolicyAccess(this)) {
+            tvPermDndPolicyStatus.text = tr("تغییر خودکار DND و صدای زنگ فعال است", "Automatic DND & volume control enabled")
+            badgeDndPolicyPerm.text = tr("فعال", "Active")
+            badgeDndPolicyPerm.setTextColor(colorOk)
         } else {
-            tvPermDndPolicyStatus.text = "برای تغییر خودکار DND و صدای زنگ لمس کنید"
-            badgeDndPolicyPerm.text = "نیاز به تایید"
-            badgeDndPolicyPerm.setTextColor(Color.parseColor("#D97706"))
+            tvPermDndPolicyStatus.text = getString(R.string.dnd_policy_sub)
+            badgeDndPolicyPerm.text = tr("نیاز به تایید", "Grant")
+            badgeDndPolicyPerm.setTextColor(colorWarn)
         }
 
-        val canOverlay = Settings.canDrawOverlays(this)
-        if (canOverlay) {
-            tvPermOverlayStatus.text = "مجوز نمایش روی صفحه قفل فعال است"
-            badgeOverlayPerm.text = "فعال"
-            badgeOverlayPerm.setTextColor(Color.parseColor("#0F766E"))
+        if (Settings.canDrawOverlays(this)) {
+            tvPermOverlayStatus.text = tr("مجوز نمایش روی صفحه قفل فعال است", "Overlay above lockscreen is active")
+            badgeOverlayPerm.text = tr("فعال", "Active")
+            badgeOverlayPerm.setTextColor(colorOk)
         } else {
-            tvPermOverlayStatus.text = "برای باز شدن فوری پنجره هشدار لمس کنید"
-            badgeOverlayPerm.text = "غیرفعال"
-            badgeOverlayPerm.setTextColor(Color.parseColor("#D97706"))
+            tvPermOverlayStatus.text = getString(R.string.overlay_sub)
+            badgeOverlayPerm.text = tr("غیرفعال", "Off")
+            badgeOverlayPerm.setTextColor(colorWarn)
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val nm = getSystemService(NotificationManager::class.java)
-            val canFullScreen = nm.canUseFullScreenIntent()
-            if (canFullScreen) {
-                tvPermFullScreenStatus.text = "نمایش تمام‌صفحه روی صفحه قفل فعال است"
-                badgeFullScreenPerm.text = "فعال"
-                badgeFullScreenPerm.setTextColor(Color.parseColor("#0F766E"))
+            if (nm.canUseFullScreenIntent()) {
+                tvPermFullScreenStatus.text = tr("نمایش تمام‌صفحه روی صفحه قفل فعال است", "Full-screen lockscreen alert is active")
+                badgeFullScreenPerm.text = tr("فعال", "Active")
+                badgeFullScreenPerm.setTextColor(colorOk)
             } else {
-                tvPermFullScreenStatus.text = "برای روشن شدن صفحه هنگام قفل لمس کنید"
-                badgeFullScreenPerm.text = "غیرفعال"
-                badgeFullScreenPerm.setTextColor(Color.parseColor("#D97706"))
+                tvPermFullScreenStatus.text = getString(R.string.fullscreen_sub)
+                badgeFullScreenPerm.text = tr("غیرفعال", "Off")
+                badgeFullScreenPerm.setTextColor(colorWarn)
             }
         }
 
         val soundName = prefs.getString(AppPrefs.KEY_SOUND_NAME, null)
         val soundUri = prefs.getString(AppPrefs.KEY_SOUND_URI, null)
         tvSoundPath.text = when {
-            !soundName.isNullOrBlank() -> "صدای انتخابی: $soundName"
-            !soundUri.isNullOrBlank() -> "فایل صوتی سفارشی انتخاب شده"
-            else -> "صدای پیش‌فرض آلارم سیستم"
+            !soundName.isNullOrBlank() -> getString(R.string.sound_selected, soundName)
+            !soundUri.isNullOrBlank() -> getString(R.string.sound_custom_unnamed)
+            else -> getString(R.string.sound_default)
         }
 
-        tvEventLog.text = CallLogStore.readAll(this)
+        val logText = CallLogStore.readAll(this)
+        tvEventLog.text = if (logText == "هنوز تماسی ثبت نشده است.") {
+            getString(R.string.no_events_yet)
+        } else {
+            logText
+        }
     }
 
     private fun buildActiveSummary(): String {
         val simText = when (AppPrefs.getSimFilter(this)) {
-            AppPrefs.SIM_1_ONLY -> "سیم ۱"
-            AppPrefs.SIM_2_ONLY -> "سیم ۲"
-            else -> "هر دو سیم"
+            AppPrefs.SIM_1_ONLY -> getString(R.string.sim_short_1)
+            AppPrefs.SIM_2_ONLY -> getString(R.string.sim_short_2)
+            else -> getString(R.string.sim_short_all)
         }
         return if (AppPrefs.isCallEnabled(this)) {
-            "پایش تماس روی $simText فعال است"
+            getString(R.string.service_active_calls_on, simText)
         } else {
-            "پایش تماس متوقف شده است ($simText)"
+            getString(R.string.service_active_calls_off, simText)
         }
     }
 }
@@ -2231,6 +3206,11 @@ class MainActivity : AppCompatActivity() {
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
 
+    <!-- زمان‌بندی دقیق روی اندروید ۸ تا ۱۲ بدون نیاز به مجوز خاص در اندروید ۱۳+ -->
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
+
     <!-- کنترل DND، بیدارسازی صفحه، ویبره و سرویس پس‌زمینه -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -2247,7 +3227,7 @@ class MainActivity : AppCompatActivity() {
         android:icon="@android:drawable/sym_call_incoming"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Material3.DayNight.NoActionBar">
+        android:theme="@style/Theme.DndPlus">
 
         <activity
             android:name=".MainActivity"
@@ -2277,12 +3257,19 @@ class MainActivity : AppCompatActivity() {
         </receiver>
 
         <receiver
+            android:name=".ScheduleReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
+        <receiver
             android:name=".BootReceiver"
             android:enabled="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
 
@@ -2312,7 +3299,7 @@ class MainActivity : AppCompatActivity() {
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F1F5F9"
+    android:background="@color/bg_screen"
     android:fillViewport="true">
 
     <LinearLayout
@@ -2320,7 +3307,7 @@ class MainActivity : AppCompatActivity() {
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingHorizontal="16dp"
-        android:paddingTop="20dp"
+        android:paddingTop="16dp"
         android:paddingBottom="28dp">
 
         <!-- Header -->
@@ -2330,7 +3317,7 @@ class MainActivity : AppCompatActivity() {
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingHorizontal="4dp"
-            android:paddingBottom="14dp">
+            android:paddingBottom="12dp">
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -2342,7 +3329,7 @@ class MainActivity : AppCompatActivity() {
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/app_name"
-                    android:textColor="#0F172A"
+                    android:textColor="@color/text_primary"
                     android:textSize="22sp"
                     android:textStyle="bold" />
 
@@ -2350,32 +3337,135 @@ class MainActivity : AppCompatActivity() {
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="مدیریت هوشمند تماس‌های ورودی در زمان خواب"
-                    android:textColor="#64748B"
-                    android:textSize="12sp" />
+                    android:text="@string/header_subtitle"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
             </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnLangToggle"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginEnd="6dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="10dp"
+                android:text="@string/lang_label"
+                android:textSize="11sp"
+                app:strokeColor="@color/border_card" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnThemeToggle"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:layout_marginEnd="6dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:paddingHorizontal="10dp"
+                android:text="@string/theme_system"
+                android:textSize="11sp"
+                app:strokeColor="@color/border_card" />
 
             <TextView
                 android:id="@+id/tvDndBadge"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:background="#E2E8F0"
+                android:background="@color/badge_neutral_bg"
                 android:paddingHorizontal="10dp"
                 android:paddingVertical="5dp"
-                android:text="حالت عادی"
-                android:textColor="#334155"
+                android:text="@string/dnd_normal_badge"
+                android:textColor="@color/badge_neutral_text"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Card 1: Master Control, SIM & DND Scope -->
+        <!-- Card 1: Quick Profiles -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            app:cardBackgroundColor="#FFFFFF"
+            app:cardBackgroundColor="@color/bg_card"
             app:cardCornerRadius="16dp"
             app:cardElevation="0dp"
-            app:strokeColor="#E2E8F0"
+            app:strokeColor="@color/border_card"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/profiles_title"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <com.google.android.material.button.MaterialButtonToggleGroup
+                    android:id="@+id/toggleProfile"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    app:selectionRequired="false"
+                    app:singleSelection="true">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnProfileNight"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:paddingHorizontal="6dp"
+                        android:text="@string/profile_night"
+                        android:textSize="12sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnProfileNap"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:paddingHorizontal="6dp"
+                        android:text="@string/profile_nap"
+                        android:textSize="12sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnProfileMeeting"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:paddingHorizontal="6dp"
+                        android:text="@string/profile_meeting"
+                        android:textSize="12sp" />
+                </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                <TextView
+                    android:id="@+id/tvProfileDesc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="@string/profile_desc_night"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Card 2: Master Control, SIM, DND Scope, Sleep Timer & Nightly Schedule -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            app:cardBackgroundColor="@color/bg_card"
+            app:cardCornerRadius="16dp"
+            app:cardElevation="0dp"
+            app:strokeColor="@color/border_card"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -2400,8 +3490,8 @@ class MainActivity : AppCompatActivity() {
                             android:id="@+id/tvServiceTitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="سرویس خاموش است"
-                            android:textColor="#0F172A"
+                            android:text="@string/service_inactive_title"
+                            android:textColor="@color/text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold" />
 
@@ -2410,8 +3500,8 @@ class MainActivity : AppCompatActivity() {
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="در طول روز در پس‌زمینه اجرا نمی‌شود"
-                            android:textColor="#64748B"
+                            android:text="@string/service_inactive_sub"
+                            android:textColor="@color/text_secondary"
                             android:textSize="12sp" />
                     </LinearLayout>
 
@@ -2425,7 +3515,7 @@ class MainActivity : AppCompatActivity() {
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
                     android:layout_marginVertical="12dp"
-                    android:background="#F1F5F9" />
+                    android:background="@color/divider_color" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -2442,16 +3532,16 @@ class MainActivity : AppCompatActivity() {
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="تغییر همزمان DND گوشی"
-                            android:textColor="#0F172A"
+                            android:text="@string/sync_dnd_title"
+                            android:textColor="@color/text_primary"
                             android:textSize="14sp" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="با روشن/خاموش کردن DND Plus، حالت مزاحم‌نشوید گوشی هم تغییر کند"
-                            android:textColor="#64748B"
+                            android:text="@string/sync_dnd_sub"
+                            android:textColor="@color/text_secondary"
                             android:textSize="11sp" />
                     </LinearLayout>
 
@@ -2465,13 +3555,13 @@ class MainActivity : AppCompatActivity() {
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
                     android:layout_marginVertical="12dp"
-                    android:background="#F1F5F9" />
+                    android:background="@color/divider_color" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="پایش روی کدام سیم‌کارت؟"
-                    android:textColor="#0F172A"
+                    android:text="@string/sim_filter_title"
+                    android:textColor="@color/text_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
 
@@ -2490,7 +3580,7 @@ class MainActivity : AppCompatActivity() {
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:paddingHorizontal="6dp"
-                        android:text="هر دو سیم‌کارت"
+                        android:text="@string/sim_all"
                         android:textSize="12sp" />
 
                     <com.google.android.material.button.MaterialButton
@@ -2500,7 +3590,7 @@ class MainActivity : AppCompatActivity() {
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:paddingHorizontal="6dp"
-                        android:text="فقط سیم ۱"
+                        android:text="@string/sim_1"
                         android:textSize="12sp" />
 
                     <com.google.android.material.button.MaterialButton
@@ -2510,7 +3600,7 @@ class MainActivity : AppCompatActivity() {
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:paddingHorizontal="6dp"
-                        android:text="فقط سیم ۲"
+                        android:text="@string/sim_2"
                         android:textSize="12sp" />
                 </com.google.android.material.button.MaterialButtonToggleGroup>
 
@@ -2518,8 +3608,8 @@ class MainActivity : AppCompatActivity() {
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:text="شرط فعال شدن قوانین هشدار"
-                    android:textColor="#0F172A"
+                    android:text="@string/dnd_scope_title"
+                    android:textColor="@color/text_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
 
@@ -2537,8 +3627,8 @@ class MainActivity : AppCompatActivity() {
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:paddingHorizontal="6dp"
-                        android:text="در حالت DND"
+                        android:paddingHorizontal="4dp"
+                        android:text="@string/dnd_scope_any"
                         android:textSize="11sp" />
 
                     <com.google.android.material.button.MaterialButton
@@ -2547,8 +3637,8 @@ class MainActivity : AppCompatActivity() {
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:paddingHorizontal="6dp"
-                        android:text="به‌جز سکوت کامل"
+                        android:paddingHorizontal="4dp"
+                        android:text="@string/dnd_scope_priority"
                         android:textSize="11sp" />
 
                     <com.google.android.material.button.MaterialButton
@@ -2557,8 +3647,8 @@ class MainActivity : AppCompatActivity() {
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:paddingHorizontal="6dp"
-                        android:text="همیشه (بی‌شرط)"
+                        android:paddingHorizontal="4dp"
+                        android:text="@string/dnd_scope_always"
                         android:textSize="11sp" />
                 </com.google.android.material.button.MaterialButtonToggleGroup>
 
@@ -2567,9 +3657,264 @@ class MainActivity : AppCompatActivity() {
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="فقط وقتی DND گوشی روشن است هشدار پخش می‌شود"
-                    android:textColor="#64748B"
+                    android:text="@string/dnd_desc_any"
+                    android:textColor="@color/text_secondary"
                     android:textSize="11sp" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginVertical="12dp"
+                    android:background="@color/divider_color" />
+
+                <!-- Quick Sleep Timer -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/sleep_timer_title"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvTimerStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/accent_teal"
+                        android:textSize="11sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <com.google.android.material.button.MaterialButtonToggleGroup
+                    android:id="@+id/toggleSleepTimer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    app:selectionRequired="true"
+                    app:singleSelection="true">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnTimerOff"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:paddingHorizontal="4dp"
+                        android:text="@string/timer_off"
+                        android:textSize="11sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnTimer30"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:paddingHorizontal="4dp"
+                        android:text="@string/timer_30m"
+                        android:textSize="11sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnTimer60"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:paddingHorizontal="4dp"
+                        android:text="@string/timer_1h"
+                        android:textSize="11sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnTimer120"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:paddingHorizontal="4dp"
+                        android:text="@string/timer_2h"
+                        android:textSize="11sp" />
+                </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginVertical="12dp"
+                    android:background="@color/divider_color" />
+
+                <!-- Nightly Auto Schedule -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/schedule_title"
+                            android:textColor="@color/text_primary"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="@string/schedule_sub"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchScheduleEnabled"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/layoutScheduleOptions"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:background="@color/bg_subpanel"
+                    android:orientation="vertical"
+                    android:padding="10dp"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnScheduleStart"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:textSize="12sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnScheduleEnd"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.button.MaterialButtonToggleGroup
+                        android:id="@+id/toggleScheduleDays"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        app:singleSelection="false">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnDaySat"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="2dp"
+                            android:text="@string/day_sat"
+                            android:textSize="11sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnDaySun"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="2dp"
+                            android:text="@string/day_sun"
+                            android:textSize="11sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnDayMon"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="2dp"
+                            android:text="@string/day_mon"
+                            android:textSize="11sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnDayTue"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="2dp"
+                            android:text="@string/day_tue"
+                            android:textSize="11sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnDayWed"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="2dp"
+                            android:text="@string/day_wed"
+                            android:textSize="11sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnDayThu"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="2dp"
+                            android:text="@string/day_thu"
+                            android:textSize="11sp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnDayFri"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="36dp"
+                            android:layout_weight="1"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minWidth="0dp"
+                            android:paddingHorizontal="2dp"
+                            android:text="@string/day_fri"
+                            android:textSize="11sp" />
+                    </com.google.android.material.button.MaterialButtonToggleGroup>
+                </LinearLayout>
 
                 <Button
                     android:id="@+id/btnAddQuickTile"
@@ -2577,20 +3922,20 @@ class MainActivity : AppCompatActivity() {
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:text="افزودن دکمه DND Plus به منوی کشویی بالای گوشی"
+                    android:text="@string/add_quick_tile"
                     android:textSize="13sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Card 2: Call Filtering Rules -->
+        <!-- Card 3: Call Filtering Rules, Repeat Bypass & Exceptions -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            app:cardBackgroundColor="#FFFFFF"
+            app:cardBackgroundColor="@color/bg_card"
             app:cardCornerRadius="16dp"
             app:cardElevation="0dp"
-            app:strokeColor="#E2E8F0"
+            app:strokeColor="@color/border_card"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -2614,8 +3959,8 @@ class MainActivity : AppCompatActivity() {
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="فیلتر و هشدار تماس‌ها"
-                            android:textColor="#0F172A"
+                            android:text="@string/call_rules_title"
+                            android:textColor="@color/text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold" />
 
@@ -2623,8 +3968,8 @@ class MainActivity : AppCompatActivity() {
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="انتخاب دقیق گروه‌هایی که باید زنگ و آلارم بخورند"
-                            android:textColor="#64748B"
+                            android:text="@string/call_rules_sub"
+                            android:textColor="@color/text_secondary"
                             android:textSize="11sp" />
                     </LinearLayout>
 
@@ -2645,7 +3990,7 @@ class MainActivity : AppCompatActivity() {
                         android:layout_width="match_parent"
                         android:layout_height="1dp"
                         android:layout_marginBottom="8dp"
-                        android:background="#F1F5F9" />
+                        android:background="@color/divider_color" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -2663,15 +4008,15 @@ class MainActivity : AppCompatActivity() {
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="شماره‌های Private / مخفی"
-                                android:textColor="#0F172A"
+                                android:text="@string/call_private_title"
+                                android:textColor="@color/text_primary"
                                 android:textSize="13sp" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="تماس‌های بدون شماره (Unknown / Hidden)"
-                                android:textColor="#64748B"
+                                android:text="@string/call_private_sub"
+                                android:textColor="@color/text_secondary"
                                 android:textSize="11sp" />
                         </LinearLayout>
 
@@ -2697,15 +4042,15 @@ class MainActivity : AppCompatActivity() {
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="موبایل‌های ناشناس"
-                                android:textColor="#0F172A"
+                                android:text="@string/call_mobile_title"
+                                android:textColor="@color/text_primary"
                                 android:textSize="13sp" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="شماره‌های همراه ذخیره‌نشده (09...)"
-                                android:textColor="#64748B"
+                                android:text="@string/call_mobile_sub"
+                                android:textColor="@color/text_secondary"
                                 android:textSize="11sp" />
                         </LinearLayout>
 
@@ -2731,15 +4076,15 @@ class MainActivity : AppCompatActivity() {
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="تلفن‌های ثابت ناشناس"
-                                android:textColor="#0F172A"
+                                android:text="@string/call_landline_title"
+                                android:textColor="@color/text_primary"
                                 android:textSize="13sp" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="شماره‌های ثابت شهری یا بین‌شهری ذخیره‌نشده"
-                                android:textColor="#64748B"
+                                android:text="@string/call_landline_sub"
+                                android:textColor="@color/text_secondary"
                                 android:textSize="11sp" />
                         </LinearLayout>
 
@@ -2765,15 +4110,15 @@ class MainActivity : AppCompatActivity() {
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="شماره‌های خدماتی / بین‌الملل"
-                                android:textColor="#0F172A"
+                                android:text="@string/call_service_title"
+                                android:textColor="@color/text_primary"
                                 android:textSize="13sp" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="کدهای کوتاه، خارج از کشور و سرشماره‌های خاص"
-                                android:textColor="#64748B"
+                                android:text="@string/call_service_sub"
+                                android:textColor="@color/text_secondary"
                                 android:textSize="11sp" />
                         </LinearLayout>
 
@@ -2799,15 +4144,15 @@ class MainActivity : AppCompatActivity() {
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="مخاطبین برگزیده (Starred)"
-                                android:textColor="#0F172A"
+                                android:text="@string/call_starred_title"
+                                android:textColor="@color/text_primary"
                                 android:textSize="13sp" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="فقط مخاطبینی که ستاره‌دار کرده‌اید"
-                                android:textColor="#64748B"
+                                android:text="@string/call_starred_sub"
+                                android:textColor="@color/text_secondary"
                                 android:textSize="11sp" />
                         </LinearLayout>
 
@@ -2833,15 +4178,15 @@ class MainActivity : AppCompatActivity() {
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="همه مخاطبین ذخیره‌شده"
-                                android:textColor="#0F172A"
+                                android:text="@string/call_saved_title"
+                                android:textColor="@color/text_primary"
                                 android:textSize="13sp" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="برای بی‌صدا ماندن مخاطبین عادی، خاموش بگذارید"
-                                android:textColor="#64748B"
+                                android:text="@string/call_saved_sub"
+                                android:textColor="@color/text_secondary"
                                 android:textSize="11sp" />
                         </LinearLayout>
 
@@ -2850,19 +4195,146 @@ class MainActivity : AppCompatActivity() {
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content" />
                     </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginVertical="10dp"
+                        android:background="@color/divider_color" />
+
+                    <!-- Feature 1: Repeat Caller Bypass -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/repeat_bypass_title"
+                                android:textColor="@color/text_primary"
+                                android:textSize="13sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="@string/repeat_bypass_sub"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="11sp" />
+                        </LinearLayout>
+
+                        <com.google.android.material.switchmaterial.SwitchMaterial
+                            android:id="@+id/switchRepeatBypass"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/layoutRepeatWindow"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
+                            android:text="@string/repeat_window_label"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
+
+                        <com.google.android.material.button.MaterialButtonToggleGroup
+                            android:id="@+id/toggleRepeatWindow"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            app:selectionRequired="true"
+                            app:singleSelection="true">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnRepeat3"
+                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                android:layout_width="0dp"
+                                android:layout_height="36dp"
+                                android:layout_weight="1"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:paddingHorizontal="4dp"
+                                android:text="@string/repeat_3m"
+                                android:textSize="11sp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnRepeat5"
+                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                android:layout_width="0dp"
+                                android:layout_height="36dp"
+                                android:layout_weight="1"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:paddingHorizontal="4dp"
+                                android:text="@string/repeat_5m"
+                                android:textSize="11sp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnRepeat10"
+                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                android:layout_width="0dp"
+                                android:layout_height="36dp"
+                                android:layout_weight="1"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:paddingHorizontal="4dp"
+                                android:text="@string/repeat_10m"
+                                android:textSize="11sp" />
+                        </com.google.android.material.button.MaterialButtonToggleGroup>
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginVertical="10dp"
+                        android:background="@color/divider_color" />
+
+                    <!-- Feature 6: VIP & Muted Exceptions -->
+                    <TextView
+                        android:id="@+id/tvExceptionsSummary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp" />
+
+                    <Button
+                        android:id="@+id/btnManageExceptions"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:text="@string/exceptions_btn"
+                        android:textSize="12sp" />
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Card 3: Alarm Sound, Volume & Alert Behavior -->
+        <!-- Card 4: Alarm Sound, Volume, Fade-in & Alert Behavior -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            app:cardBackgroundColor="#FFFFFF"
+            app:cardBackgroundColor="@color/bg_card"
             app:cardCornerRadius="16dp"
             app:cardElevation="0dp"
-            app:strokeColor="#E2E8F0"
+            app:strokeColor="@color/border_card"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -2874,8 +4346,8 @@ class MainActivity : AppCompatActivity() {
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="صدا، ولوم و رفتار هشدار"
-                    android:textColor="#0F172A"
+                    android:text="@string/audio_card_title"
+                    android:textColor="@color/text_primary"
                     android:textSize="15sp"
                     android:textStyle="bold" />
 
@@ -2886,8 +4358,8 @@ class MainActivity : AppCompatActivity() {
                     android:layout_marginTop="4dp"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:text="صدای پیش‌فرض آلارم سیستم"
-                    android:textColor="#64748B"
+                    android:text="@string/sound_default"
+                    android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
 
                 <Button
@@ -2896,7 +4368,7 @@ class MainActivity : AppCompatActivity() {
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:text="انتخاب صدای زنگ / آلارم (استاندارد)"
+                    android:text="@string/pick_ringtone_btn"
                     android:textSize="13sp" />
 
                 <LinearLayout
@@ -2912,7 +4384,7 @@ class MainActivity : AppCompatActivity() {
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="8dp"
                         android:layout_weight="1"
-                        android:text="انتخاب فایل صوتی (MP3)"
+                        android:text="@string/pick_audio_btn"
                         android:textSize="12sp" />
 
                     <Button
@@ -2920,7 +4392,7 @@ class MainActivity : AppCompatActivity() {
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="پیش‌فرض"
+                        android:text="@string/reset_sound_btn"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -2928,7 +4400,7 @@ class MainActivity : AppCompatActivity() {
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
                     android:layout_marginVertical="12dp"
-                    android:background="#F1F5F9" />
+                    android:background="@color/divider_color" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -2945,16 +4417,16 @@ class MainActivity : AppCompatActivity() {
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="تنظیم خودکار بلندی صدای زنگ"
-                            android:textColor="#0F172A"
+                            android:text="@string/auto_vol_title"
+                            android:textColor="@color/text_primary"
                             android:textSize="14sp" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="تغییر صدا در زمان خواب و بازگشت پس از خاموشی"
-                            android:textColor="#64748B"
+                            android:text="@string/auto_vol_sub"
+                            android:textColor="@color/text_secondary"
                             android:textSize="11sp" />
                     </LinearLayout>
 
@@ -2969,7 +4441,7 @@ class MainActivity : AppCompatActivity() {
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:background="#F8FAFC"
+                    android:background="@color/bg_subpanel"
                     android:orientation="vertical"
                     android:padding="12dp">
 
@@ -2983,8 +4455,8 @@ class MainActivity : AppCompatActivity() {
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="بلندی صدا در حالت خواب:"
-                            android:textColor="#334155"
+                            android:text="@string/sleep_vol_label"
+                            android:textColor="@color/text_tertiary"
                             android:textSize="12sp" />
 
                         <TextView
@@ -2992,7 +4464,7 @@ class MainActivity : AppCompatActivity() {
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="40%"
-                            android:textColor="#0F766E"
+                            android:textColor="@color/accent_teal"
                             android:textSize="13sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -3016,8 +4488,8 @@ class MainActivity : AppCompatActivity() {
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="بلندی زنگ پس از خاموش کردن:"
-                            android:textColor="#334155"
+                            android:text="@string/awake_vol_label"
+                            android:textColor="@color/text_tertiary"
                             android:textSize="12sp" />
 
                         <TextView
@@ -3025,7 +4497,7 @@ class MainActivity : AppCompatActivity() {
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="100%"
-                            android:textColor="#0F766E"
+                            android:textColor="@color/accent_teal"
                             android:textSize="13sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -3043,7 +4515,43 @@ class MainActivity : AppCompatActivity() {
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
                     android:layout_marginVertical="12dp"
-                    android:background="#F1F5F9" />
+                    android:background="@color/divider_color" />
+
+                <!-- Feature 4: Ascending Volume Fade-in -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingBottom="8dp">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/fade_in_title"
+                            android:textColor="@color/text_primary"
+                            android:textSize="13sp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="@string/fade_in_sub"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchFadeIn"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -3055,16 +4563,15 @@ class MainActivity : AppCompatActivity() {
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="مدت زمان پخش حداکثری آلارم:"
-                        android:textColor="#0F172A"
+                        android:text="@string/alarm_duration_label"
+                        android:textColor="@color/text_primary"
                         android:textSize="13sp" />
 
                     <TextView
                         android:id="@+id/tvAlarmDurationValue"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="۴۵ ثانیه"
-                        android:textColor="#0F766E"
+                        android:textColor="@color/accent_teal"
                         android:textSize="13sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -3089,8 +4596,8 @@ class MainActivity : AppCompatActivity() {
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="روشن کردن صفحه هنگام هشدار"
-                        android:textColor="#0F172A"
+                        android:text="@string/wake_screen_title"
+                        android:textColor="@color/text_primary"
                         android:textSize="13sp" />
 
                     <com.google.android.material.switchmaterial.SwitchMaterial
@@ -3110,8 +4617,8 @@ class MainActivity : AppCompatActivity() {
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="لرزش (ویبره) هنگام هشدار"
-                        android:textColor="#0F172A"
+                        android:text="@string/vibrate_title"
+                        android:textColor="@color/text_primary"
                         android:textSize="13sp" />
 
                     <com.google.android.material.switchmaterial.SwitchMaterial
@@ -3131,8 +4638,8 @@ class MainActivity : AppCompatActivity() {
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="قطع سریع آلارم با دکمه پاور یا ولوم"
-                        android:textColor="#0F172A"
+                        android:text="@string/hw_dismiss_title"
+                        android:textColor="@color/text_primary"
                         android:textSize="13sp" />
 
                     <com.google.android.material.switchmaterial.SwitchMaterial
@@ -3153,8 +4660,9 @@ class MainActivity : AppCompatActivity() {
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="8dp"
                         android:layout_weight="1"
-                        android:backgroundTint="#0F766E"
-                        android:text="تست آلارم و صفحه"
+                        android:backgroundTint="@color/accent_teal"
+                        android:text="@string/test_alert_btn"
+                        android:textColor="#FFFFFF"
                         android:textSize="13sp" />
 
                     <Button
@@ -3162,7 +4670,7 @@ class MainActivity : AppCompatActivity() {
                         style="@style/Widget.Material3.Button.OutlinedButton"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="توقف"
+                        android:text="@string/stop_alert_btn"
                         android:textSize="13sp" />
                 </LinearLayout>
             </LinearLayout>
@@ -3173,10 +4681,10 @@ class MainActivity : AppCompatActivity() {
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            app:cardBackgroundColor="#FFFFFF"
+            app:cardBackgroundColor="@color/bg_card"
             app:cardCornerRadius="16dp"
             app:cardElevation="0dp"
-            app:strokeColor="#E2E8F0"
+            app:strokeColor="@color/border_card"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -3188,8 +4696,8 @@ class MainActivity : AppCompatActivity() {
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="دسترسی‌های هوشمند و سیستم"
-                    android:textColor="#0F172A"
+                    android:text="@string/perms_card_title"
+                    android:textColor="@color/text_primary"
                     android:textSize="15sp"
                     android:textStyle="bold" />
 
@@ -3215,8 +4723,8 @@ class MainActivity : AppCompatActivity() {
                             android:id="@+id/tvPermRuntimeTitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="دسترسی‌های مورد نیاز بر اساس تنظیمات"
-                            android:textColor="#0F172A"
+                            android:text="@string/runtime_perms_title"
+                            android:textColor="@color/text_primary"
                             android:textSize="13sp" />
 
                         <TextView
@@ -3224,8 +4732,8 @@ class MainActivity : AppCompatActivity() {
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="بررسی وضعیت..."
-                            android:textColor="#64748B"
+                            android:text="@string/checking_status"
+                            android:textColor="@color/text_secondary"
                             android:textSize="11sp" />
                     </LinearLayout>
 
@@ -3233,8 +4741,7 @@ class MainActivity : AppCompatActivity() {
                         android:id="@+id/badgeRuntimePerms"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="تنظیم"
-                        android:textColor="#0F766E"
+                        android:textColor="@color/status_ok"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -3242,7 +4749,7 @@ class MainActivity : AppCompatActivity() {
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:background="#F1F5F9" />
+                    android:background="@color/divider_color" />
 
                 <LinearLayout
                     android:id="@+id/rowDndPolicyPerm"
@@ -3264,8 +4771,8 @@ class MainActivity : AppCompatActivity() {
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="اجازه روشن/خاموش کردن خودکار DND"
-                            android:textColor="#0F172A"
+                            android:text="@string/dnd_policy_title"
+                            android:textColor="@color/text_primary"
                             android:textSize="13sp" />
 
                         <TextView
@@ -3273,8 +4780,8 @@ class MainActivity : AppCompatActivity() {
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="برای عملکرد تک‌کلیکی و تغییر بلندی زنگ"
-                            android:textColor="#64748B"
+                            android:text="@string/dnd_policy_sub"
+                            android:textColor="@color/text_secondary"
                             android:textSize="11sp" />
                     </LinearLayout>
 
@@ -3282,8 +4789,7 @@ class MainActivity : AppCompatActivity() {
                         android:id="@+id/badgeDndPolicyPerm"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="تنظیم"
-                        android:textColor="#0F766E"
+                        android:textColor="@color/status_ok"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -3291,7 +4797,7 @@ class MainActivity : AppCompatActivity() {
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:background="#F1F5F9" />
+                    android:background="@color/divider_color" />
 
                 <LinearLayout
                     android:id="@+id/rowOverlayPerm"
@@ -3313,8 +4819,8 @@ class MainActivity : AppCompatActivity() {
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="نمایش روی برنامه‌های دیگر (Overlay)"
-                            android:textColor="#0F172A"
+                            android:text="@string/overlay_title"
+                            android:textColor="@color/text_primary"
                             android:textSize="13sp" />
 
                         <TextView
@@ -3322,8 +4828,8 @@ class MainActivity : AppCompatActivity() {
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="برای باز شدن فوری صفحه هشدار در حالت قفل"
-                            android:textColor="#64748B"
+                            android:text="@string/overlay_sub"
+                            android:textColor="@color/text_secondary"
                             android:textSize="11sp" />
                     </LinearLayout>
 
@@ -3331,8 +4837,7 @@ class MainActivity : AppCompatActivity() {
                         android:id="@+id/badgeOverlayPerm"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="تنظیم"
-                        android:textColor="#0F766E"
+                        android:textColor="@color/status_ok"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -3341,7 +4846,7 @@ class MainActivity : AppCompatActivity() {
                     android:id="@+id/dividerFullScreenPerm"
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:background="#F1F5F9"
+                    android:background="@color/divider_color"
                     android:visibility="gone" />
 
                 <LinearLayout
@@ -3365,8 +4870,8 @@ class MainActivity : AppCompatActivity() {
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="مجوز اعلان تمام‌صفحه (Full Screen)"
-                            android:textColor="#0F172A"
+                            android:text="@string/fullscreen_title"
+                            android:textColor="@color/text_primary"
                             android:textSize="13sp" />
 
                         <TextView
@@ -3374,8 +4879,8 @@ class MainActivity : AppCompatActivity() {
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="برای بیدار کردن صفحه قفل در اندروید ۱۴+"
-                            android:textColor="#64748B"
+                            android:text="@string/fullscreen_sub"
+                            android:textColor="@color/text_secondary"
                             android:textSize="11sp" />
                     </LinearLayout>
 
@@ -3383,8 +4888,7 @@ class MainActivity : AppCompatActivity() {
                         android:id="@+id/badgeFullScreenPerm"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="تنظیم"
-                        android:textColor="#0F766E"
+                        android:textColor="@color/status_ok"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -3392,7 +4896,7 @@ class MainActivity : AppCompatActivity() {
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:background="#F1F5F9" />
+                    android:background="@color/divider_color" />
 
                 <LinearLayout
                     android:id="@+id/rowDeviceSettings"
@@ -3414,24 +4918,24 @@ class MainActivity : AppCompatActivity() {
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="تنظیمات پس‌زمینه و باتری دستگاه"
-                            android:textColor="#0F172A"
+                            android:text="@string/device_settings_title"
+                            android:textColor="@color/text_primary"
                             android:textSize="13sp" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="در شیائومی: Autostart و نمایش روی صفحه قفل را فعال کنید"
-                            android:textColor="#64748B"
+                            android:text="@string/device_settings_sub"
+                            android:textColor="@color/text_secondary"
                             android:textSize="11sp" />
                     </LinearLayout>
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="باز کردن"
-                        android:textColor="#0F766E"
+                        android:text="@string/open_label"
+                        android:textColor="@color/accent_teal"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -3443,10 +4947,10 @@ class MainActivity : AppCompatActivity() {
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            app:cardBackgroundColor="#FFFFFF"
+            app:cardBackgroundColor="@color/bg_card"
             app:cardCornerRadius="16dp"
             app:cardElevation="0dp"
-            app:strokeColor="#E2E8F0"
+            app:strokeColor="@color/border_card"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -3465,8 +4969,8 @@ class MainActivity : AppCompatActivity() {
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="گزارش رویدادها"
-                        android:textColor="#0F172A"
+                        android:text="@string/event_log_title"
+                        android:textColor="@color/text_primary"
                         android:textSize="14sp"
                         android:textStyle="bold" />
 
@@ -3475,8 +4979,8 @@ class MainActivity : AppCompatActivity() {
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:padding="4dp"
-                        android:text="پاک کردن"
-                        android:textColor="#64748B"
+                        android:text="@string/clear_log_btn"
+                        android:textColor="@color/text_secondary"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -3485,11 +4989,11 @@ class MainActivity : AppCompatActivity() {
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:background="#0F172A"
+                    android:background="@color/log_bg"
                     android:fontFamily="monospace"
                     android:padding="12dp"
-                    android:text="هنوز رویدادی ثبت نشده است."
-                    android:textColor="#CBD5E1"
+                    android:text="@string/no_events_yet"
+                    android:textColor="@color/log_text"
                     android:textDirection="ltr"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -3563,9 +5067,327 @@ class MainActivity : AppCompatActivity() {
 </LinearLayout>
 `;
 
+  const colorsXml = `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_screen">#F1F5F9</color>
+    <color name="bg_card">#FFFFFF</color>
+    <color name="bg_subpanel">#F8FAFC</color>
+    <color name="border_card">#E2E8F0</color>
+    <color name="divider_color">#F1F5F9</color>
+    <color name="text_primary">#0F172A</color>
+    <color name="text_secondary">#64748B</color>
+    <color name="text_tertiary">#334155</color>
+    <color name="accent_teal">#0F766E</color>
+    <color name="accent_teal_bg">#CCFBF1</color>
+    <color name="badge_neutral_bg">#E2E8F0</color>
+    <color name="badge_neutral_text">#334155</color>
+    <color name="status_ok">#0F766E</color>
+    <color name="status_warn">#D97706</color>
+    <color name="status_err">#DC2626</color>
+    <color name="log_bg">#0F172A</color>
+    <color name="log_text">#CBD5E1</color>
+</resources>
+`;
+
+  const colorsNightXml = `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_screen">#0B1120</color>
+    <color name="bg_card">#111827</color>
+    <color name="bg_subpanel">#1E293B</color>
+    <color name="border_card">#1F2937</color>
+    <color name="divider_color">#1F2937</color>
+    <color name="text_primary">#F8FAFC</color>
+    <color name="text_secondary">#94A3B8</color>
+    <color name="text_tertiary">#CBD5E1</color>
+    <color name="accent_teal">#14B8A6</color>
+    <color name="accent_teal_bg">#134E4A</color>
+    <color name="badge_neutral_bg">#1E293B</color>
+    <color name="badge_neutral_text">#CBD5E1</color>
+    <color name="status_ok">#2DD4BF</color>
+    <color name="status_warn">#FBBF24</color>
+    <color name="status_err">#F87171</color>
+    <color name="log_bg">#020617</color>
+    <color name="log_text">#94A3B8</color>
+</resources>
+`;
+
+  const themesXml = `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.DndPlus" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/accent_teal</item>
+        <item name="android:windowBackground">@color/bg_screen</item>
+        <item name="android:statusBarColor">@color/bg_screen</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>
+`;
+
+  const themesNightXml = `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.DndPlus" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/accent_teal</item>
+        <item name="android:windowBackground">@color/bg_screen</item>
+        <item name="android:statusBarColor">@color/bg_screen</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
+`;
+
   const stringsXml = `<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">DND Plus</string>
+    <string name="header_subtitle">Smart call &amp; alarm management for sleep and DND</string>
+    <string name="dnd_active_badge">DND On</string>
+    <string name="dnd_normal_badge">Normal</string>
+    <string name="theme_system">Auto</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="lang_label">EN</string>
+
+    <!-- Profiles -->
+    <string name="profiles_title">Quick Profiles</string>
+    <string name="profile_night">Night Sleep</string>
+    <string name="profile_nap">Power Nap</string>
+    <string name="profile_meeting">Meeting</string>
+    <string name="profile_desc_night">Night preset: Unknown/Private calls alert, 40% auto ring, fade-in &amp; repeat bypass</string>
+    <string name="profile_desc_nap">Nap preset: 1h timer ready, Private/Unknown Mobile &amp; Starred alerts</string>
+    <string name="profile_desc_meeting">Meeting preset: Only Starred contacts &amp; repeated urgent calls (soft 15% volume)</string>
+    <string name="profile_desc_custom">Custom rules configured by you</string>
+
+    <!-- Master Sleep Card -->
+    <string name="service_active_title">Sleep Mode is active</string>
+    <string name="service_inactive_title">Service is off</string>
+    <string name="service_inactive_sub">Does not run in background during the day</string>
+    <string name="service_active_calls_on">Monitoring calls on %1$s</string>
+    <string name="service_active_calls_off">Call monitoring paused (%1$s)</string>
+    <string name="sync_dnd_title">Sync phone DND automatically</string>
+    <string name="sync_dnd_sub">Turning DND Plus on/off also toggles system Do Not Disturb</string>
+    <string name="sim_filter_title">Monitor which SIM card?</string>
+    <string name="sim_all">Both SIMs</string>
+    <string name="sim_1">SIM 1 only</string>
+    <string name="sim_2">SIM 2 only</string>
+    <string name="sim_short_all">Both SIMs</string>
+    <string name="sim_short_1">SIM 1</string>
+    <string name="sim_short_2">SIM 2</string>
+    <string name="dnd_scope_title">Alert activation condition</string>
+    <string name="dnd_scope_any">When DND On</string>
+    <string name="dnd_scope_priority">Priority/Alarms</string>
+    <string name="dnd_scope_always">Always Active</string>
+    <string name="dnd_desc_any">Alerts play whenever system Do Not Disturb is active</string>
+    <string name="dnd_desc_priority">Only in Priority or Alarms DND (stays quiet in Total Silence)</string>
+    <string name="dnd_desc_always">Active whenever DND Plus is enabled, even if system DND is off</string>
+    <string name="sleep_timer_title">Quick Sleep Timer</string>
+    <string name="timer_off">Off</string>
+    <string name="timer_30m">30 min</string>
+    <string name="timer_1h">1 hr</string>
+    <string name="timer_2h">2 hr</string>
+    <string name="timer_remaining">Auto turn-off in %1$d min</string>
+    <string name="schedule_title">Nightly auto schedule</string>
+    <string name="schedule_sub">Automatically turn Sleep Mode on &amp; off on selected days</string>
+    <string name="schedule_start_label">Start: %1$s</string>
+    <string name="schedule_end_label">End: %1$s</string>
+    <string name="add_quick_tile">Add DND Plus button to Quick Settings shade</string>
+
+    <!-- Call Rules Card -->
+    <string name="call_rules_title">Incoming Call Rules</string>
+    <string name="call_rules_sub">Choose which caller groups wake screen &amp; sound alarm</string>
+    <string name="call_private_title">Private / Hidden numbers</string>
+    <string name="call_private_sub">Withheld, unknown, or blank caller IDs</string>
+    <string name="call_mobile_title">Unknown mobile numbers</string>
+    <string name="call_mobile_sub">Unsaved mobile callers</string>
+    <string name="call_landline_title">Unknown landlines</string>
+    <string name="call_landline_sub">Unsaved local or regional fixed lines</string>
+    <string name="call_service_title">Service / International</string>
+    <string name="call_service_sub">Shortcodes, special prefixes &amp; foreign numbers</string>
+    <string name="call_starred_title">Starred contacts</string>
+    <string name="call_starred_sub">Only contacts marked as favorite</string>
+    <string name="call_saved_title">All saved contacts</string>
+    <string name="call_saved_sub">Keep off so regular contacts stay silent during sleep</string>
+    <string name="repeat_bypass_title">Repeat caller emergency bypass</string>
+    <string name="repeat_bypass_sub">Alert even muted callers if they call twice quickly</string>
+    <string name="repeat_window_label">Window:</string>
+    <string name="repeat_3m">3 min</string>
+    <string name="repeat_5m">5 min</string>
+    <string name="repeat_10m">10 min</string>
+    <string name="exceptions_btn">Manage VIP &amp; Muted Lists</string>
+    <string name="exceptions_summary">VIP (always ring): %1$d · Muted (never alarm): %2$d</string>
+
+    <!-- Audio & Behavior Card -->
+    <string name="audio_card_title">Sound, Volume &amp; Alert Behavior</string>
+    <string name="sound_default">System default alarm sound</string>
+    <string name="sound_custom_unnamed">Custom audio file selected</string>
+    <string name="sound_selected">Selected sound: %1$s</string>
+    <string name="pick_ringtone_btn">Choose Ringtone / Alarm (Standard Picker)</string>
+    <string name="pick_audio_btn">Pick Audio File (MP3)</string>
+    <string name="reset_sound_btn">Reset</string>
+    <string name="auto_vol_title">Auto adjust ring volume</string>
+    <string name="auto_vol_sub">Lower ring volume on sleep and restore after wake-up</string>
+    <string name="sleep_vol_label">Ring volume in sleep mode:</string>
+    <string name="awake_vol_label">Ring volume after turning off:</string>
+    <string name="fade_in_title">Ascending volume (Fade-in)</string>
+    <string name="fade_in_sub">Gradually raise alarm over 12s to avoid sudden shock</string>
+    <string name="alarm_duration_label">Max alarm duration:</string>
+    <string name="seconds_unit">%1$d sec</string>
+    <string name="wake_screen_title">Turn screen on during alert</string>
+    <string name="vibrate_title">Vibrate during alert</string>
+    <string name="hw_dismiss_title">Dismiss alarm with Power or Volume key</string>
+    <string name="test_alert_btn">Test Alarm &amp; Screen</string>
+    <string name="stop_alert_btn">Stop</string>
+
+    <!-- Permissions & Logs -->
+    <string name="perms_card_title">Smart Permissions &amp; System</string>
+    <string name="runtime_perms_title">Permissions needed for your settings</string>
+    <string name="checking_status">Checking status...</string>
+    <string name="dnd_policy_title">Automatic DND &amp; Volume control access</string>
+    <string name="dnd_policy_sub">Required for one-tap DND &amp; ring volume control</string>
+    <string name="overlay_title">Display over other apps (Overlay)</string>
+    <string name="overlay_sub">Allows opening alert screen above lockscreen</string>
+    <string name="fullscreen_title">Full-screen intent permission</string>
+    <string name="fullscreen_sub">Required on Android 14+ to wake lockscreen</string>
+    <string name="device_settings_title">Background &amp; battery optimization settings</string>
+    <string name="device_settings_sub">On Xiaomi/MIUI: enable Autostart &amp; Lock screen display</string>
+    <string name="open_label">Open</string>
+    <string name="event_log_title">Event Log</string>
+    <string name="clear_log_btn">Clear</string>
+    <string name="no_events_yet">No call events recorded yet.</string>
+
+    <!-- Day names short -->
+    <string name="day_sat">Sa</string>
+    <string name="day_sun">Su</string>
+    <string name="day_mon">Mo</string>
+    <string name="day_tue">Tu</string>
+    <string name="day_wed">We</string>
+    <string name="day_thu">Th</string>
+    <string name="day_fri">Fr</string>
+</resources>
+`;
+
+  const stringsFaXml = `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DND Plus</string>
+    <string name="header_subtitle">مدیریت هوشمند تماس‌های ورودی در زمان خواب و DND</string>
+    <string name="dnd_active_badge">DND فعال</string>
+    <string name="dnd_normal_badge">حالت عادی</string>
+    <string name="theme_system">خودکار</string>
+    <string name="theme_light">روشن</string>
+    <string name="theme_dark">تیره</string>
+    <string name="lang_label">فا</string>
+
+    <!-- Profiles -->
+    <string name="profiles_title">پروفیل‌های آماده</string>
+    <string name="profile_night">خواب شب</string>
+    <string name="profile_nap">چرت نیمروزی</string>
+    <string name="profile_meeting">جلسه کاری</string>
+    <string name="profile_desc_night">پروفیل شب: زنگ برای ناشناس و Private، صدای ۴۰٪، شروع تدریجی و تماس تکراری</string>
+    <string name="profile_desc_nap">پروفیل چرت: آماده تایمر ۱ ساعته، هشدار Private، موبایل ناشناس و برگزیده‌ها</string>
+    <string name="profile_desc_meeting">پروفیل جلسه: فقط مخاطبین برگزیده و تماس تکراری اضطراری با صدای ملایم ۱۵٪</string>
+    <string name="profile_desc_custom">تنظیمات سفارشی انتخاب‌شده توسط شما</string>
+
+    <!-- Master Sleep Card -->
+    <string name="service_active_title">حالت خواب فعال است</string>
+    <string name="service_inactive_title">سرویس خاموش است</string>
+    <string name="service_inactive_sub">در طول روز در پس‌زمینه اجرا نمی‌شود</string>
+    <string name="service_active_calls_on">پایش تماس روی %1$s فعال است</string>
+    <string name="service_active_calls_off">پایش تماس متوقف شده است (%1$s)</string>
+    <string name="sync_dnd_title">تغییر همزمان DND گوشی</string>
+    <string name="sync_dnd_sub">با روشن/خاموش کردن DND Plus، مزاحم‌نشوید گوشی هم تغییر کند</string>
+    <string name="sim_filter_title">پایش روی کدام سیم‌کارت؟</string>
+    <string name="sim_all">هر دو سیم‌کارت</string>
+    <string name="sim_1">فقط سیم ۱</string>
+    <string name="sim_2">فقط سیم ۲</string>
+    <string name="sim_short_all">هر دو سیم</string>
+    <string name="sim_short_1">سیم ۱</string>
+    <string name="sim_short_2">سیم ۲</string>
+    <string name="dnd_scope_title">شرط فعال شدن قوانین هشدار</string>
+    <string name="dnd_scope_any">در حالت DND</string>
+    <string name="dnd_scope_priority">به‌جز سکوت کامل</string>
+    <string name="dnd_scope_always">همیشه (بی‌شرط)</string>
+    <string name="dnd_desc_any">هر زمان DND گوشی روشن باشد هشدار پخش می‌شود</string>
+    <string name="dnd_desc_priority">فقط در حالت Priority یا Alarms (در سکوت کامل زنگ نزند)</string>
+    <string name="dnd_desc_always">تا زمانی که DND Plus روشن است اجرا می‌شود، حتی اگر DND گوشی خاموش باشد</string>
+    <string name="sleep_timer_title">تایمر خواب سریع</string>
+    <string name="timer_off">خاموش</string>
+    <string name="timer_30m">۳۰ دقیقه</string>
+    <string name="timer_1h">۱ ساعت</string>
+    <string name="timer_2h">۲ ساعت</string>
+    <string name="timer_remaining">خاموشی خودکار در %1$d دقیقه دیگر</string>
+    <string name="schedule_title">زمان‌بندی خودکار شبانه</string>
+    <string name="schedule_sub">روشن و خاموش شدن خودکار در ساعت مشخص و روزهای منتخب</string>
+    <string name="schedule_start_label">شروع: %1$s</string>
+    <string name="schedule_end_label">پایان: %1$s</string>
+    <string name="add_quick_tile">افزودن دکمه DND Plus به منوی کشویی بالای گوشی</string>
+
+    <!-- Call Rules Card -->
+    <string name="call_rules_title">فیلتر و هشدار تماس‌ها</string>
+    <string name="call_rules_sub">انتخاب گروه‌هایی که صفحه را روشن و آلارم را پخش کنند</string>
+    <string name="call_private_title">شماره‌های Private / مخفی</string>
+    <string name="call_private_sub">تماس‌های بدون شماره (Unknown / Hidden)</string>
+    <string name="call_mobile_title">موبایل‌های ناشناس</string>
+    <string name="call_mobile_sub">شماره‌های همراه ذخیره‌نشده (09...)</string>
+    <string name="call_landline_title">تلفن‌های ثابت ناشناس</string>
+    <string name="call_landline_sub">شماره‌های ثابت شهری یا بین‌شهری ذخیره‌نشده</string>
+    <string name="call_service_title">شماره‌های خدماتی / بین‌الملل</string>
+    <string name="call_service_sub">کدهای کوتاه، خارج از کشور و سرشماره‌های خاص</string>
+    <string name="call_starred_title">مخاطبین برگزیده (Starred)</string>
+    <string name="call_starred_sub">فقط مخاطبینی که ستاره‌دار کرده‌اید</string>
+    <string name="call_saved_title">همه مخاطبین ذخیره‌شده</string>
+    <string name="call_saved_sub">برای بی‌صدا ماندن مخاطبین عادی، خاموش بگذارید</string>
+    <string name="repeat_bypass_title">تماس تکراری اضطراری</string>
+    <string name="repeat_bypass_sub">اگر یک شماره در چند دقیقه ۲ بار زنگ زد، حتی در سکوت آلارم بزند</string>
+    <string name="repeat_window_label">بازه تکرار:</string>
+    <string name="repeat_3m">۳ دقیقه</string>
+    <string name="repeat_5m">۵ دقیقه</string>
+    <string name="repeat_10m">۱۰ دقیقه</string>
+    <string name="exceptions_btn">مدیریت لیست VIP و مسدود</string>
+    <string name="exceptions_summary">لیست VIP (همیشه آلارم): %1$d · لیست مسدود (همیشه بی‌صدا): %2$d</string>
+
+    <!-- Audio & Behavior Card -->
+    <string name="audio_card_title">صدا، ولوم و رفتار هشدار</string>
+    <string name="sound_default">صدای پیش‌فرض آلارم سیستم</string>
+    <string name="sound_custom_unnamed">فایل صوتی سفارشی انتخاب شده</string>
+    <string name="sound_selected">صدای انتخابی: %1$s</string>
+    <string name="pick_ringtone_btn">انتخاب صدای زنگ / آلارم (استاندارد)</string>
+    <string name="pick_audio_btn">انتخاب فایل صوتی (MP3)</string>
+    <string name="reset_sound_btn">پیش‌فرض</string>
+    <string name="auto_vol_title">تنظیم خودکار بلندی صدای زنگ</string>
+    <string name="auto_vol_sub">تغییر صدا در زمان خواب و بازگشت پس از خاموشی</string>
+    <string name="sleep_vol_label">بلندی صدا در حالت خواب:</string>
+    <string name="awake_vol_label">بلندی زنگ پس از خاموش کردن:</string>
+    <string name="fade_in_title">افزایش تدریجی صدای آلارم (Fade-in)</string>
+    <string name="fade_in_sub">شروع ملایم صدا و افزایش تدریجی در ۱۲ ثانیه برای بیداری آرام</string>
+    <string name="alarm_duration_label">مدت زمان پخش حداکثری آلارم:</string>
+    <string name="seconds_unit">%1$d ثانیه</string>
+    <string name="wake_screen_title">روشن کردن صفحه هنگام هشدار</string>
+    <string name="vibrate_title">لرزش (ویبره) هنگام هشدار</string>
+    <string name="hw_dismiss_title">قطع سریع آلارم با دکمه پاور یا ولوم</string>
+    <string name="test_alert_btn">تست آلارم و صفحه</string>
+    <string name="stop_alert_btn">توقف</string>
+
+    <!-- Permissions & Logs -->
+    <string name="perms_card_title">دسترسی‌های هوشمند و سیستم</string>
+    <string name="runtime_perms_title">دسترسی‌های مورد نیاز بر اساس تنظیمات</string>
+    <string name="checking_status">بررسی وضعیت...</string>
+    <string name="dnd_policy_title">اجازه روشن/خاموش کردن خودکار DND</string>
+    <string name="dnd_policy_sub">برای عملکرد تک‌کلیکی و تغییر بلندی زنگ</string>
+    <string name="overlay_title">نمایش روی برنامه‌های دیگر (Overlay)</string>
+    <string name="overlay_sub">برای باز شدن فوری پنجره هشدار در حالت قفل</string>
+    <string name="fullscreen_title">مجوز اعلان تمام‌صفحه (Full Screen)</string>
+    <string name="fullscreen_sub">برای بیدار کردن صفحه قفل در اندروید ۱۴+</string>
+    <string name="device_settings_title">تنظیمات پس‌زمینه و باتری دستگاه</string>
+    <string name="device_settings_sub">در شیائومی: Autostart و نمایش روی صفحه قفل را فعال کنید</string>
+    <string name="open_label">باز کردن</string>
+    <string name="event_log_title">گزارش رویدادها</string>
+    <string name="clear_log_btn">پاک کردن</string>
+    <string name="no_events_yet">هنوز رویدادی ثبت نشده است.</string>
+
+    <!-- Day names short -->
+    <string name="day_sat">ش</string>
+    <string name="day_sun">ی</string>
+    <string name="day_mon">د</string>
+    <string name="day_tue">س</string>
+    <string name="day_wed">چ</string>
+    <string name="day_thu">پ</string>
+    <string name="day_fri">ج</string>
 </resources>
 `;
 
@@ -3645,23 +5467,6 @@ kotlin.code.style=official
 android.nonTransitiveRClass=true
 `;
 
-  const readmeMd = `# DND Plus — مدیریت هوشمند تماس‌های ورودی در حالت DND
-
-اپلیکیشن رایگان و متن‌باز اندروید (اندروید ۸ به بالا) با تنظیمات کامل توسط کاربر:
-- انتخاب سیم‌کارت (سیم ۱، سیم ۲ یا هر دو) و شرط DND
-- تفکیک تماس‌ها (Private، موبایل ناشناس، ثابت ناشناس، خدماتی، مخاطبین برگزیده و همه مخاطبین)
-- درخواست دسترسی‌ها (Permissions) دقیقاً مطابق تنظیمات انتخابی شما (بدون دسترسی حساس پیامک جهت نصب بی‌دردسر در Google Play Protect)
-- تنظیم خودکار بلندی صدای زنگ، مدت آلارم و قطع با کلید پاور یا ولوم
-
-## دانلود آخرین نسخه APK از گیت‌هاب
-1. در صفحه ریپازیتوری وارد تب **Actions** شوید.
-2. آخرین اجرای موفق (**Build Android APK**) را باز کنید.
-3. از بخش **Artifacts** فایل \`DndPlus-debug-apk\` را دانلود و نصب کنید.
-
-## فایل صوتی پیش‌فرض (اختیاری)
-فایل صوتی خود (مثلاً \`${sanitizedSound}.mp3\`) را در مسیر \`app/src/main/res/raw/${sanitizedSound}.mp3\` قرار دهید یا از داخل برنامه زنگ سیستم یا MP3 را انتخاب کنید.
-`;
-
   const githubActionYml = `name: Build Android APK
 
 on:
@@ -3688,13 +5493,121 @@ jobs:
           gradle-version: '8.7'
 
       - name: Build Debug APK
+        working-directory: android-app
         run: gradle assembleDebug --no-daemon
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: DndPlus-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: android-app/app/build/outputs/apk/debug/app-debug.apk
+`;
+
+  const readmeMd = `# DND Plus — مدیریت هوشمند تماس‌های ورودی در زمان خواب و DND
+
+یک اپلیکیشن اندرویدی رایگان، سبک و متن‌باز برای مدیریت کامل تماس‌های ورودی هنگام خواب یا در وضعیت **مزاحم‌نشوید (Do Not Disturb)**.
+
+تمام قوانین برنامه — از پروفایل‌های آماده، زمان‌بندی خودکار شبانه و تماس تکراری اضطراری گرفته تا انتخاب سیم‌کارت، لیست شماره‌های VIP/مسدود، صدای آلارم، افکت صعودی (Fade-in) و تم تیره — مستقیماً از داخل برنامه قابل شخصی‌سازی هستند و **دسترسی‌ها (Permissions) دقیقاً بر اساس گزینه‌های فعال‌شده توسط شما درخواست می‌شوند.**
+
+> **نکته امنیتی و نصب آسان:** برای جلوگیری از مسدودسازی نصب توسط **Google Play Protect** هنگام نصب مستقیم APK، این برنامه هیچ دسترسی حساسی به پیامک (\`RECEIVE_SMS\` / \`READ_SMS\`)، دسترسی‌پذیری یا خواندن اعلان‌ها درخواست نمی‌کند. *(برای استثنای پیامک‌های مهم در زمان خواب می‌توانید از بخش تنظیمات بومی اندروید: \`Settings → Do Not Disturb → People → Messages\` استفاده کنید.)*
+
+---
+
+## 📥 دانلود آخرین نسخه (فایل نصب APK)
+
+برای استفاده از برنامه نیازی به کامپایل یا نصب Android Studio ندارید. آخرین نسخه آماده نصب همیشه از بخش **Actions** گیت‌هاب قابل دانلود است:
+
+1. در همین صفحه گیت‌هاب، وارد تب **[Actions](../../actions)** در نوار بالا شوید.
+2. روی آخرین اجرای موفق (دارای تیک سبز ✅) با عنوان **Build Android APK** کلیک کنید.
+3. به پایین صفحه بروید و در بخش **Artifacts** فایل **\`DndPlus-debug-apk\`** را دانلود کنید.
+4. فایل زیپ دانلودشده را استخراج (Extract) کرده و فایل **\`app-debug.apk\`** را روی گوشی اندرویدی خود نصب کنید.
+
+> **نکته:** برای دانلود فایل‌ها از بخش Actions در گیت‌هاب، باید با حساب کاربری خود وارد GitHub (Sign in) شده باشید.
+
+---
+
+## ✨ امکانات و تنظیمات قابل شخصی‌سازی
+
+### ۱. پروفایل‌های یک‌لمسی، تایمر خواب و زمان‌بندی خودکار شبانه
+- **پروفایل‌های آماده (Quick Profiles):** با یک لمس بین حالت‌های **خواب شب**، **چرت کوتاه (پخش خودکار تایمر ۱ ساعته)**، **جلسه (بدون بیدار کردن صفحه و ویبره سبک)** یا تنظیمات **سفارشی** جابه‌جا شوید.
+- **تایمر خواب (Sleep Timer):** فعال‌سازی شمارنده خاموشی خودکار (**۳۰ دقیقه**، **۱ ساعت** یا **۲ ساعت**) برای چرت‌های کوتاه تا پس از پایان زمان، حالت خواب و DND به‌صورت خودکار خاموش شوند.
+- **زمان‌بندی خودکار شبانه (Nightly Schedule):** تعیین ساعت شروع و پایان دلخواه و انتخاب روزهای هفته تا برنامه به‌طور خودکار در زمان خواب روشن و صبح خاموش شود *(سازگار با اندروید ۸ تا ۱۴+ بدون نیاز به مجوز خاص Extra Exact Alarm در اندروید ۱۳ و ۱۴)*.
+- **دکمه سریع در نوار بالای گوشی (Quick Settings Tile):** بدون اجرای بی‌مورد در طول روز؛ با یک لمس از منوی کشویی بالای گوشی (کنار Wi-Fi و DND) حالت خواب و DND سیستم را همگام کنترل کنید.
+
+### ۲. فیلتر سیم‌کارت و شرط DND
+- **انتخاب سیم‌کارت:** قابلیت تعیین پایش برای **هر دو سیم‌کارت**، **فقط سیم‌کارت ۱** یا **فقط سیم‌کارت ۲**.
+- **شرط فعال‌سازی هشدار:** انتخاب بین «فقط در حالت DND گوشی»، «فقط Priority و Alarms (به‌جز سکوت کامل Total Silence)» یا «همیشه فعال در حالت خواب».
+
+### ۳. تماس تکراری اضطراری + قوانین تماس + لیست VIP و مسدود
+- **عبور اضطراری تماس تکراری (Repeat Caller Bypass):** اگر شماره‌ای که در حالت عادی سایلنت است ظرف **۳، ۵ یا ۱۰ دقیقه** دو بار پشت‌سرهم زنگ بزند، آلارم اضطراری فعال می‌شود تا تماس‌های واقعی اضطراری از دست نروند.
+- **فهرست VIP (همیشه آلارم بزند):** افزودن شماره‌ها یا پیش‌شماره‌های خاص (مثلاً اعضای خانواده) که حتی در صورت سایلنت بودن همه تماس‌ها، همیشه آلارم بزنند.
+- **فهرست مسدود خواب (همیشه ساکت بماند):** افزودن شماره‌های مزاحم که حتی در صورت فعال بودن تماس تکراری یا سایر قوانین، در زمان خواب آلارم نزنند.
+- **گروه‌های مجاز تماس:** روشن/خاموش کردن جداگانه برای:
+  - **شماره‌های Private / مخفی**
+  - **موبایل‌های ناشناس** (شماره‌های همراه ذخیره‌نشده مثل \`09...\`)
+  - **تلفن‌های ثابت ناشناس** (شماره‌های شهری و بین‌شهری)
+  - **شماره‌های خدماتی / بین‌الملل**
+  - **مخاطبین برگزیده (Starred)**
+  - **همه مخاطبین ذخیره‌شده**
+
+### ۴. تم تیره، دوزبانه بودن، ولوم صعودی و کنترل‌های سخت‌افزاری
+- **تم تیره و روشن (Dark Mode):** دکمه سریع تغییر ظاهر در بالای صفحه بین حالت **خودکار (سیستم)**، **تیره (مخصوص شب)** و **روشن**.
+- **پشتیبانی دوزبانه (فارسی / English):** تغییر فوری زبان تمام رابط کاربری، اعلان‌ها و کاشی Quick Settings از داخل برنامه با دکمه بالای صفحه (\`فا / EN\`).
+- **صدای زنگ تدریجی / صعودی (Ascending Fade-in):** شروع ملایم صدای آلارم و افزایش نرم طی ۱۲ ثانیه تا از شوک بیدار شدن ناگهانی جلوگیری شود (قابل روشن/خاموش کردن).
+- **انتخاب استاندارد صدای آلارم:** انتخاب از زنگ‌های سیستم اندروید/شیائومی یا انتخاب مستقیم فایل صوتی (MP3).
+- **تنظیم خودکار بلندی صدای زنگ:** کاهش خودکار صدا هنگام شروع خواب (مثلاً **۴۰٪**) و بازگشت خودکار به مقدار دلخواه (مثلاً **۱۰۰٪**) پس از خاموش کردن.
+- **مدت زمان و رفتار هشدار:** مدت آلارم قابل تنظیم (**۱۰ تا ۱۲۰ ثانیه**)، بیدارسازی صفحه، ویبره و قابلیت **قطع سریع آلارم با دکمه پاور یا ولوم**.
+- **سازگار با همه گوشی‌های اندرویدی:** قابل اجرا روی تمام برندها (سامسونگ، شیائومی/پوکو/ردمی، پیکسل، وان‌پلاس و...) از **اندروید ۸.۰ تا اندروید ۱۴+**.
+
+### ۵. دسترسی‌های هوشمند بر اساس تنظیمات شما (Settings-Driven Permissions)
+برنامه هیچ مجوزی را بی‌دلیل درخواست نمی‌کند؛ لیست دسترسی‌های مورد نیاز به‌صورت لحظه‌ای بر اساس گزینه‌های انتخابی شما محاسبه می‌شود:
+- مجوز **تماس و گزارش تماس (\`READ_PHONE_STATE\` / \`READ_CALL_LOG\`)** فقط در صورت فعال بودن پایش تماس درخواست می‌شود.
+- مجوز **مخاطبین (\`READ_CONTACTS\`)** تنها زمانی لازم است که قوانین شما نیاز به تفکیک مخاطب از شماره ناشناس داشته باشد.
+
+---
+
+## 📱 راهنمای راه‌اندازی اولیه روی گوشی
+
+1. برنامه را باز کرده و در صورت نیاز یکی از **پروفایل‌های آماده** یا قوانین **سیم‌کارت، تماس، زمان‌بندی و لیست VIP** را تنظیم کنید (دسترسی‌های لازم به‌صورت خودکار درخواست می‌شوند).
+2. در بخش دسترسی‌ها، **اجازه تغییر خودکار DND** را تایید کنید تا دکمه سریع بالای گوشی، زمان‌بندی خودکار و تغییر خودکار بلندی صدا کار کنند.
+3. مجوز **نمایش روی برنامه‌های دیگر (Overlay)** (و در اندروید ۱۴+ مجوز **اعلان تمام‌صفحه / Full Screen**) را فعال کنید تا صفحه در حالت قفل روشن شود.
+4. دکمه **«افزودن دکمه DND Plus به منوی کشویی بالای گوشی»** را بزنید تا از نوار ابزار بالای گوشی به آن دسترسی داشته باشید.
+
+### تنظیمات تکمیلی مخصوص گوشی‌های شیائومی / Poco / Redmi (MIUI / HyperOS)
+روی گوشی‌های شیائومی، از داخل برنامه گزینه **«تنظیمات پس‌زمینه و باتری دستگاه»** را لمس کرده و این موارد را فعال کنید:
+- **Autostart (شروع خودکار):** روشن
+- **Battery saver (مصرف باتری):** روی **No restrictions (بدون محدودیت)**
+- **Show on Lock screen (نمایش روی صفحه قفل):** همیشه مجاز
+- **Display pop-up windows while running in the background:** همیشه مجاز
+
+---
+
+## 🛠 ساختار پروژه و بیلد از سورس
+
+- \`android-app/\` — سورس کامل پروژه بومی اندروید با زبان Kotlin و طراحی Material 3 (\`minSdk = 26\`, \`targetSdk = 34\`)
+- \`.github/workflows/build-apk.yml\` — ورک‌فلوی ساخت خودکار APK در GitHub Actions با JDK 17 و Gradle 8.7
+- \`src/\` — پنل وب برای شبیه‌سازی منطق تماس و پیش‌نمایش سورس کد
+
+### بیلد دستی با Android Studio / Gradle
+\`\`\`bash
+cd android-app
+gradle assembleDebug
+\`\`\`
+فایل خروجی در مسیر \`android-app/app/build/outputs/apk/debug/app-debug.apk\` ساخته می‌شود.
+
+---
+
+## English Overview
+
+**DND Plus** is a free, open-source native Android app (\`minSdk 26\` / Android 8.0+, \`targetSdk 34\` / Android 14+) that gives you granular control over incoming call alerts while sleeping or in Do Not Disturb mode—without requesting Play Protect-blocked SMS or Accessibility permissions.
+
+- **Quick Profiles, Sleep Timer & Nightly Schedule:** Switch between **Night Sleep**, **Power Nap** (auto 1h sleep timer), **Meeting**, or **Custom** presets with one tap, start countdown timers (\`30m / 1h / 2h\`), or configure automatic nightly start/end times per weekday.
+- **Emergency Repeat Caller Bypass:** Automatically trigger an urgent alarm if a silent caller calls twice within a configurable \`3\`, \`5\`, or \`10\` minute window.
+- **VIP Whitelist & Sleep Blocklist:** Always ring for VIP numbers/prefixes, or silence unwanted blocklist numbers during sleep (blocklist overrides repeat bypass).
+- **Dark Mode & Bilingual UI (FA / EN):** Switch between Auto/Dark/Light themes and Persian/English instantly from the header bar.
+- **Ascending Fade-in Alarm & Volume Automation:** Gently ramp alarm volume over 12 seconds, auto-lower system ringtone while sleeping (\`sleep %\` ↔ \`awake %\`), pick system ringtones or MP3 files, wake the lock screen, and dismiss alarms with **Power** or **Volume** keys.
+- **Granular SIM & Caller Rules + Settings-Driven Permissions:** Filter **SIM 1 / SIM 2 / Both**, toggle **Private/Hidden**, **Unknown Mobile**, **Unknown Landline**, **Service/International**, **Starred Contacts**, and **Saved Contacts**; runtime permissions (\`READ_PHONE_STATE\`, \`READ_CALL_LOG\`, \`READ_CONTACTS\`) are requested strictly based on enabled rules.
+- **Download APK:** Open the **[Actions](../../actions)** tab, select the latest green **Build Android APK** run, and download **\`DndPlus-debug-apk\`** from **Artifacts**.
 `;
 
   return [
@@ -3703,9 +5616,8 @@ jobs:
       path: `app/src/main/java/${pkgPath}/CallReceiver.kt`,
       name: 'CallReceiver.kt',
       language: 'kotlin',
-      apiTag: 'BroadcastReceiver · TelephonyManager',
-      summaryFa:
-        'دریافت رویداد PHONE_STATE، فیلتر سیم‌کارت (۱، ۲ یا هر دو)، دسته‌بندی تماس‌گیرنده (Private، موبایل/ثابت ناشناس، برگزیده، مخاطب) و اجرای آلارم مطابق تنظیمات کاربر.',
+      apiTag: 'Telephony + VIP/Muted + Repeat Bypass',
+      summaryFa: 'پایش تماس ورودی، بررسی لیست مسدود/VIP، دسته‌بندی مخاطب و عبور اضطراری تماس تکراری.',
       content: callReceiverKt,
     },
     {
@@ -3714,17 +5626,52 @@ jobs:
       name: 'AppPrefs.kt',
       language: 'kotlin',
       apiTag: 'SharedPreferences · Dynamic Permissions',
-      summaryFa:
-        'نگهداری متمرکز همه تنظیمات قابل ویرایش کاربر و محاسبه هوشمند دسترسی‌های مورد نیاز بر اساس گزینه‌های فعال‌شده.',
+      summaryFa: 'ذخیره تمام تنظیمات (پروفایل، تایمر، زمان‌بندی، تماس تکراری، VIP/مسدود، زبان و تم) و محاسبه پویای پرمیشن‌ها.',
       content: appPrefsKt,
+    },
+    {
+      id: 'repeat_caller_tracker',
+      path: `app/src/main/java/${pkgPath}/RepeatCallerTracker.kt`,
+      name: 'RepeatCallerTracker.kt',
+      language: 'kotlin',
+      apiTag: 'Emergency Repeat Bypass',
+      summaryFa: 'ثبت و تشخیص تماس‌های تکراری در بازه زمانی قابل تنظیم (۳/۵/۱۰ دقیقه).',
+      content: repeatCallerTrackerKt,
+    },
+    {
+      id: 'schedule_manager',
+      path: `app/src/main/java/${pkgPath}/ScheduleManager.kt`,
+      name: 'ScheduleManager.kt',
+      language: 'kotlin',
+      apiTag: 'AlarmManager · Sleep Timer & Nightly Schedule',
+      summaryFa: 'مدیریت تایمر شمارنده معکوس چرت و زمان‌بندی خودکار شبانه بر اساس روزهای هفته.',
+      content: scheduleManagerKt,
+    },
+    {
+      id: 'schedule_receiver',
+      path: `app/src/main/java/${pkgPath}/ScheduleReceiver.kt`,
+      name: 'ScheduleReceiver.kt',
+      language: 'kotlin',
+      apiTag: 'BroadcastReceiver · Auto Toggle',
+      summaryFa: 'روشن و خاموش کردن خودکار حالت خواب و همگام‌سازی کاشی در زمان‌های تنظیم‌شده.',
+      content: scheduleReceiverKt,
+    },
+    {
+      id: 'locale_helper',
+      path: `app/src/main/java/${pkgPath}/LocaleHelper.kt`,
+      name: 'LocaleHelper.kt',
+      language: 'kotlin',
+      apiTag: 'Theme & Bilingual FA/EN',
+      summaryFa: 'اعمال تم تیره/روشن/خودکار و تغییر زبان فوری فارسی و انگلیسی در اکتیویتی‌ها.',
+      content: localeHelperKt,
     },
     {
       id: 'sim_utils',
       path: `app/src/main/java/${pkgPath}/SimUtils.kt`,
       name: 'SimUtils.kt',
       language: 'kotlin',
-      apiTag: 'SubscriptionManager',
-      summaryFa: 'تشخیص اسلات سیم‌کارت ۱ و ۲ برای تماس‌های ورودی و تطبیق با انتخاب کاربر.',
+      apiTag: 'SubscriptionManager · Dual SIM',
+      summaryFa: 'فیلتر تماس‌های ورودی بر اساس انتخاب کاربر (همه سیم‌ها، فقط سیم ۱ یا فقط سیم ۲).',
       content: simUtilsKt,
     },
     {
@@ -3732,19 +5679,17 @@ jobs:
       path: `app/src/main/java/${pkgPath}/ContactUtils.kt`,
       name: 'ContactUtils.kt',
       language: 'kotlin',
-      apiTag: 'ContactsContract.PhoneLookup',
-      summaryFa:
-        'طبقه‌بندی شماره به Private، مخاطب برگزیده (Starred)، مخاطب ذخیره‌شده، موبایل ناشناس، تلفن ثابت ناشناس یا سرشماره خدماتی/بین‌الملل.',
+      apiTag: 'ContactsContract + Number Matching',
+      summaryFa: 'تفکیک تماس مخاطب، ستاره‌دار، موبایل/ثابت/خدماتی/مخفی و تطبیق شماره‌های VIP و مسدود.',
       content: contactUtilsKt,
     },
     {
-      id: 'alert_service',
+      id: 'call_alert_service',
       path: `app/src/main/java/${pkgPath}/CallAlertService.kt`,
       name: 'CallAlertService.kt',
       language: 'kotlin',
-      apiTag: 'MediaPlayer · Vibrator · PowerManager',
-      summaryFa:
-        'سرویس پس‌زمینه برای پخش آلارم تماس با مدت قابل تنظیم، ویبره، روشن شدن صفحه و قطع با کلیدهای سخت‌افزاری.',
+      apiTag: 'USAGE_ALARM · Fade-in · WakeLock · Key Dismiss',
+      summaryFa: 'پخش آلارم با افکت صعودی (Fade-in)، بیدارسازی صفحه قفل و قطع سریع با کلید ولوم/پاور.',
       content: callAlertServiceKt,
     },
     {
@@ -3752,17 +5697,17 @@ jobs:
       path: `app/src/main/java/${pkgPath}/IncomingAlertActivity.kt`,
       name: 'IncomingAlertActivity.kt',
       language: 'kotlin',
-      apiTag: 'LockScreen Wake UI',
-      summaryFa: 'صفحه بیدارکننده روی صفحه قفل با نمایش دسته تماس‌گیرنده و قطع با کلید پاور یا ولوم.',
+      apiTag: 'LockScreen Full-Screen UI',
+      summaryFa: 'نمایش شماره یا نوع هشدار روی صفحه قفل با دکمه قطع و پشتیبانی از کلیدهای سخت‌افزاری.',
       content: incomingAlertActivityKt,
     },
     {
-      id: 'call_tracker',
+      id: 'call_state_tracker',
       path: `app/src/main/java/${pkgPath}/CallStateTracker.kt`,
       name: 'CallStateTracker.kt',
       language: 'kotlin',
-      apiTag: 'Deduplication',
-      summaryFa: 'جلوگیری از اجرای تکراری رویدادهای پشت‌سرهم PHONE_STATE.',
+      apiTag: 'Debounce',
+      summaryFa: 'جلوگیری از اجرای تکراری آلارم در یک تماس.',
       content: callStateTrackerKt,
     },
     {
@@ -3770,8 +5715,8 @@ jobs:
       path: `app/src/main/java/${pkgPath}/DndUtils.kt`,
       name: 'DndUtils.kt',
       language: 'kotlin',
-      apiTag: 'NotificationManager · AudioManager',
-      summaryFa: 'بررسی شرط DND (همیشه، در حالت DND یا فقط Priority/Alarms) و تغییر خودکار بلندی صدای زنگ هنگام خواب و بیداری.',
+      apiTag: 'DND Policy + Auto Ring Volume',
+      summaryFa: 'هماهنگ‌سازی DND سیستم، شرط فعال‌سازی و تغییر خودکار بلندی صدای زنگ بین خواب و بیداری.',
       content: dndUtilsKt,
     },
     {
@@ -3780,7 +5725,7 @@ jobs:
       name: 'CallLogStore.kt',
       language: 'kotlin',
       apiTag: 'Diagnostics Log',
-      summaryFa: 'ثبت گزارش آخرین رویدادهای تماس در صفحه اصلی.',
+      summaryFa: 'ثبت گزارش آخرین رویدادهای تماس و زمان‌بندی در صفحه اصلی.',
       content: callLogStoreKt,
     },
     {
@@ -3789,7 +5734,7 @@ jobs:
       name: 'DndPlusTileService.kt',
       language: 'kotlin',
       apiTag: 'TileService · Quick Settings',
-      summaryFa: 'کاشی منوی کشویی بالای گوشی برای روشن/خاموش کردن یک‌کلیکی حالت خواب و DND.',
+      summaryFa: 'کاشی دوزبانه منوی کشویی بالای گوشی برای روشن/خاموش کردن یک‌کلیکی حالت خواب و DND.',
       content: dndPlusTileServiceKt,
     },
     {
@@ -3797,8 +5742,8 @@ jobs:
       path: `app/src/main/java/${pkgPath}/BootReceiver.kt`,
       name: 'BootReceiver.kt',
       language: 'kotlin',
-      apiTag: 'Auto Restart',
-      summaryFa: 'بازیابی وضعیت سرویس پس از راه‌اندازی مجدد گوشی در صورت فعال بودن حالت خواب.',
+      apiTag: 'Auto Restart & Reschedule',
+      summaryFa: 'بازیابی زمان‌بندی شبانه و سرویس پس از راه‌اندازی مجدد یا تغییر ساعت گوشی.',
       content: bootReceiverKt,
     },
     {
@@ -3806,8 +5751,8 @@ jobs:
       path: `app/src/main/java/${pkgPath}/MainActivity.kt`,
       name: 'MainActivity.kt',
       language: 'kotlin',
-      apiTag: 'Material 3 · Settings UI · Runtime Permissions',
-      summaryFa: 'کنترل تمام تنظیمات سیم‌کارت، تماس، صدا، مدت آلارم و دریافت هوشمند پرمیشن‌ها بر اساس گزینه‌های کاربر.',
+      apiTag: 'Material 3 · Full Controls · Runtime Permissions',
+      summaryFa: 'کنترل پروفایل‌ها، تایمر و زمان‌بندی، تماس تکراری، VIP/مسدود، زبان و تم، صدا و دسترسی‌های پویا.',
       content: mainActivityKt,
     },
     {
@@ -3816,7 +5761,7 @@ jobs:
       name: 'AndroidManifest.xml',
       language: 'xml',
       apiTag: 'Permissions · Receivers · Services',
-      summaryFa: 'ثبت دسترسی‌های تماس، مخاطبین، ویبره، دکمه Quick Settings و سرویس پس‌زمینه (بدون دسترسی حساس پیامک).',
+      summaryFa: 'ثبت دسترسی‌های استاندارد تماس، زمان‌بندی (بدون دسترسی پیامک و بدون مجوز حساس Play Protect).',
       content: manifestXml,
     },
     {
@@ -3825,7 +5770,7 @@ jobs:
       name: 'activity_main.xml',
       language: 'xml',
       apiTag: 'UI Layout',
-      summaryFa: 'لایه کامل تنظیمات Material 3 با کارت‌های تفکیک‌شده تماس، صدا و دسترسی‌های پویا.',
+      summaryFa: 'لایه Material 3 با پشتیبانی کامل از تم تیره/روشن و دوزبانه RTL/LTR.',
       content: activityMainXml,
     },
     {
@@ -3838,13 +5783,58 @@ jobs:
       content: activityIncomingAlertXml,
     },
     {
+      id: 'colors_xml',
+      path: 'app/src/main/res/values/colors.xml',
+      name: 'colors.xml',
+      language: 'xml',
+      apiTag: 'Light Theme Colors',
+      summaryFa: 'پالت رنگ روشن برنامه با کنتراست استاندارد Material 3.',
+      content: colorsXml,
+    },
+    {
+      id: 'colors_night_xml',
+      path: 'app/src/main/res/values-night/colors.xml',
+      name: 'values-night/colors.xml',
+      language: 'xml',
+      apiTag: 'Dark Theme Colors',
+      summaryFa: 'پالت رنگ شبانه (Dark Mode) برای راحتی چشم در تاریکی.',
+      content: colorsNightXml,
+    },
+    {
+      id: 'themes_xml',
+      path: 'app/src/main/res/values/themes.xml',
+      name: 'themes.xml',
+      language: 'xml',
+      apiTag: 'Theme.DndPlus (Light)',
+      summaryFa: 'تم پایه DayNight برای رابط روشن.',
+      content: themesXml,
+    },
+    {
+      id: 'themes_night_xml',
+      path: 'app/src/main/res/values-night/themes.xml',
+      name: 'values-night/themes.xml',
+      language: 'xml',
+      apiTag: 'Theme.DndPlus (Night)',
+      summaryFa: 'تم DayNight برای حالت تیره و نوار وضعیت.',
+      content: themesNightXml,
+    },
+    {
       id: 'strings_xml',
       path: 'app/src/main/res/values/strings.xml',
-      name: 'strings.xml',
+      name: 'values/strings.xml',
       language: 'xml',
-      apiTag: 'Resources',
-      summaryFa: 'نام و رشته‌های پایه برنامه.',
+      apiTag: 'English Resources',
+      summaryFa: 'رشته‌های پایه انگلیسی برنامه.',
       content: stringsXml,
+    },
+    {
+      id: 'strings_fa_xml',
+      path: 'app/src/main/res/values-fa/strings.xml',
+      name: 'values-fa/strings.xml',
+      language: 'xml',
+      apiTag: 'Persian Resources',
+      summaryFa: 'ترجمه کامل فارسی تمام متون، دکمه‌ها و راهنماها.',
+      content: stringsFaXml,
     },
     {
       id: 'app_build_gradle',
@@ -3897,7 +5887,7 @@ jobs:
       name: 'README.md',
       language: 'markdown',
       apiTag: 'Documentation',
-      summaryFa: 'راهنمای امکانات، دانلود APK از Actions و تنظیمات دسترسی‌ها.',
+      summaryFa: 'راهنمای تمام امکانات، دانلود APK از Actions و تنظیمات دسترسی‌ها.',
       content: readmeMd,
     },
   ];
