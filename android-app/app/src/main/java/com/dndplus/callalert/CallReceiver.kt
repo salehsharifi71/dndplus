@@ -89,7 +89,7 @@ class CallReceiver : BroadcastReceiver() {
         val repeatWindow = AppPrefs.getRepeatWindowMinutes(context)
         val isRepeatUrgent = RepeatCallerTracker.checkRepeatAndRecord(context, incomingNumber, repeatWindow)
 
-        // 3. Check VIP whitelist
+        // 3. Check VIP whitelist (specific number overrides prefix rules)
         if (ContactUtils.matchesNumberList(incomingNumber, AppPrefs.getVipNumbers(context))) {
             val vipLabel = if (isEn) "VIP Whitelist" else "فهرست VIP"
             CallLogStore.append(context, "CALL ALARM -> $shortCaller [VIP]")
@@ -97,7 +97,21 @@ class CallReceiver : BroadcastReceiver() {
             return
         }
 
-        // 4. Category rules
+        // 4. Prefix rules (longest match wins; ties default to blocked for quiet sleep)
+        val allowedPrefix = ContactUtils.findBestPrefixMatch(incomingNumber, AppPrefs.getAllowedPrefixes(context))
+        val blockedPrefix = ContactUtils.findBestPrefixMatch(incomingNumber, AppPrefs.getBlockedPrefixes(context))
+        if (blockedPrefix != null && (allowedPrefix == null || blockedPrefix.length >= allowedPrefix.length)) {
+            CallLogStore.append(context, "CALL MUTED -> $shortCaller [Prefix $blockedPrefix]")
+            return
+        }
+        if (allowedPrefix != null) {
+            val prefixLabel = if (isEn) "Allowed Prefix ($allowedPrefix)" else "پیش‌شماره مجاز ($allowedPrefix)"
+            CallLogStore.append(context, "CALL ALARM -> $shortCaller [Prefix $allowedPrefix]")
+            CallAlertService.triggerCallAlert(context, displayCaller, prefixLabel)
+            return
+        }
+
+        // 5. Category rules
         val categoryEnabled = AppPrefs.isCallCategoryEnabled(context, classification.category)
         if (categoryEnabled) {
             val catLabel = classification.category.label(context)
@@ -106,7 +120,7 @@ class CallReceiver : BroadcastReceiver() {
             return
         }
 
-        // 5. Emergency Repeat Caller Bypass
+        // 6. Emergency Repeat Caller Bypass
         if (AppPrefs.isRepeatBypassEnabled(context) && isRepeatUrgent) {
             val repeatLabel = if (isEn) {
                 "Repeated Urgent Call (${repeatWindow}m)"

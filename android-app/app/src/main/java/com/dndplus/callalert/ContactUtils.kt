@@ -68,6 +68,74 @@ object ContactUtils {
         }
     }
 
+    fun normalizeCallerForPrefixMatch(rawNumber: String?): String {
+        if (rawNumber.isNullOrBlank()) return ""
+        val ascii = normalizePersianDigits(rawNumber.trim())
+        val hasPlus = ascii.startsWith("+")
+        val digits = ascii.filter { it.isDigit() }
+        if (digits.isEmpty()) return ""
+        return when {
+            hasPlus && digits.startsWith("98") && digits.length >= 3 -> "0" + digits.substring(2)
+            digits.startsWith("0098") && digits.length >= 5 -> "0" + digits.substring(4)
+            hasPlus -> "00$digits"
+            digits.startsWith("00") -> digits
+            digits.startsWith("98") && digits.length >= 11 -> "0" + digits.substring(2)
+            digits.startsWith("9") && digits.length == 10 && !digits.startsWith("909") -> "0$digits"
+            else -> digits
+        }
+    }
+
+    fun normalizePrefixForMatch(rawPrefix: String?): String {
+        if (rawPrefix.isNullOrBlank()) return ""
+        val ascii = normalizePersianDigits(rawPrefix.trim())
+        val hasPlus = ascii.startsWith("+")
+        val digits = ascii.filter { it.isDigit() }
+        if (digits.isEmpty()) return ""
+        return when {
+            hasPlus && digits.startsWith("98") && digits.length >= 3 -> "0" + digits.substring(2)
+            digits.startsWith("0098") && digits.length >= 5 -> "0" + digits.substring(4)
+            hasPlus -> "00$digits"
+            digits.startsWith("00") -> digits
+            digits.startsWith("98") && digits.length >= 11 -> "0" + digits.substring(2)
+            else -> digits
+        }
+    }
+
+    /**
+     * Returns the longest matching normalized prefix from [prefixes] for [rawNumber], or null if none match.
+     * Supports Iranian prefixes (0942, ۰۹۴۲, +98942, 0098942, 942) and international prefixes (+44, 0044).
+     */
+    fun findBestPrefixMatch(rawNumber: String?, prefixes: List<String>): String? {
+        if (prefixes.isEmpty() || isPrivateOrUnknownNumber(rawNumber)) return null
+        val normalizedCaller = normalizeCallerForPrefixMatch(rawNumber)
+        if (normalizedCaller.isBlank()) return null
+
+        var bestMatch: String? = null
+        var bestEffectiveLen = -1
+
+        for (rawPrefix in prefixes) {
+            val normPrefix = normalizePrefixForMatch(rawPrefix)
+            if (normPrefix.length < 2) continue
+
+            val directMatch = normalizedCaller.startsWith(normPrefix)
+            val missingZeroMobileMatch = !directMatch &&
+                normPrefix.startsWith("9") &&
+                normPrefix.length in 3..9 &&
+                !normPrefix.startsWith("900") &&
+                !normPrefix.startsWith("909") &&
+                normalizedCaller.startsWith("0$normPrefix")
+
+            if (directMatch || missingZeroMobileMatch) {
+                val effective = if (directMatch) normPrefix else "0$normPrefix"
+                if (effective.length > bestEffectiveLen) {
+                    bestEffectiveLen = effective.length
+                    bestMatch = effective
+                }
+            }
+        }
+        return bestMatch
+    }
+
     fun classifyCaller(context: Context, rawNumber: String?): CallerClassification {
         if (isPrivateOrUnknownNumber(rawNumber)) {
             return CallerClassification(CallerCategory.PRIVATE, null)

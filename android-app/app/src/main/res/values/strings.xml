@@ -76,6 +76,12 @@
     <string name="repeat_10m">10 min</string>
     <string name="exceptions_btn">Manage VIP &amp; Muted Lists</string>
     <string name="exceptions_summary">VIP (always ring): %1$d · Muted (never alarm): %2$d</string>
+    <string name="prefix_rules_title">Allowed &amp; Blocked Prefixes</string>
+    <string name="prefix_rules_sub">Auto-silence ad prefixes like 0942 or allow specific prefixes</string>
+    <string name="prefix_summary">Allowed: %1$d · Blocked: %2$d</string>
+    <string name="prefix_summary_with_preview">Allowed: %1$d · Blocked: %2$d (%3$s)</string>
+    <string name="blocked_prefixes_btn">Blocked Prefixes</string>
+    <string name="allowed_prefixes_btn">Allowed Prefixes</string>
 
     <!-- Audio & Behavior Card -->
     <string name="audio_card_title">Sound, Volume &amp; Alert Behavior</string>

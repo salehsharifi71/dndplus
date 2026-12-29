@@ -91,6 +91,12 @@ object AppPrefs {
     const val KEY_VIP_NUMBERS = "vip_numbers"
     const val KEY_MUTED_NUMBERS = "muted_numbers"
 
+    // Feature 7: Allowed & blocked prefixes (e.g. 0942 advertising mobiles)
+    const val KEY_ALLOWED_PREFIXES = "allowed_prefixes"
+    const val KEY_BLOCKED_PREFIXES = "blocked_prefixes"
+    const val KEY_PREFIX_DEFAULTS_SEEDED = "prefix_defaults_seeded"
+    val DEFAULT_BLOCKED_PREFIXES = listOf("0942")
+
     // Enumerations
     const val SIM_ALL = "all"
     const val SIM_1_ONLY = "sim1"
@@ -314,6 +320,34 @@ object AppPrefs {
         prefs(context).edit().putString(KEY_MUTED_NUMBERS, list.distinct().joinToString("\\n")).apply()
     }
 
+    fun getAllowedPrefixes(context: Context): List<String> =
+        readNumberList(prefs(context).getString(KEY_ALLOWED_PREFIXES, ""))
+
+    fun setAllowedPrefixes(context: Context, list: List<String>) {
+        prefs(context).edit().putString(KEY_ALLOWED_PREFIXES, list.distinct().joinToString("\\n")).apply()
+    }
+
+    fun getBlockedPrefixes(context: Context): List<String> {
+        val p = prefs(context)
+        if (!p.getBoolean(KEY_PREFIX_DEFAULTS_SEEDED, false)) {
+            val existing = readNumberList(p.getString(KEY_BLOCKED_PREFIXES, ""))
+            val seeded = if (existing.isEmpty()) DEFAULT_BLOCKED_PREFIXES else existing
+            p.edit()
+                .putString(KEY_BLOCKED_PREFIXES, seeded.joinToString("\\n"))
+                .putBoolean(KEY_PREFIX_DEFAULTS_SEEDED, true)
+                .apply()
+            return seeded
+        }
+        return readNumberList(p.getString(KEY_BLOCKED_PREFIXES, ""))
+    }
+
+    fun setBlockedPrefixes(context: Context, list: List<String>) {
+        prefs(context).edit()
+            .putString(KEY_BLOCKED_PREFIXES, list.distinct().joinToString("\\n"))
+            .putBoolean(KEY_PREFIX_DEFAULTS_SEEDED, true)
+            .apply()
+    }
+
     private fun readNumberList(raw: String?): List<String> =
         raw.orEmpty()
             .split("\\n", ",")
@@ -518,6 +552,74 @@ object ContactUtils {
                 (normalizedCaller.length >= 10 && normEntry.length >= 10 &&
                     normalizedCaller.takeLast(10) == normEntry.takeLast(10))
         }
+    }
+
+    fun normalizeCallerForPrefixMatch(rawNumber: String?): String {
+        if (rawNumber.isNullOrBlank()) return ""
+        val ascii = normalizePersianDigits(rawNumber.trim())
+        val hasPlus = ascii.startsWith("+")
+        val digits = ascii.filter { it.isDigit() }
+        if (digits.isEmpty()) return ""
+        return when {
+            hasPlus && digits.startsWith("98") && digits.length >= 3 -> "0" + digits.substring(2)
+            digits.startsWith("0098") && digits.length >= 5 -> "0" + digits.substring(4)
+            hasPlus -> "00$digits"
+            digits.startsWith("00") -> digits
+            digits.startsWith("98") && digits.length >= 11 -> "0" + digits.substring(2)
+            digits.startsWith("9") && digits.length == 10 && !digits.startsWith("909") -> "0$digits"
+            else -> digits
+        }
+    }
+
+    fun normalizePrefixForMatch(rawPrefix: String?): String {
+        if (rawPrefix.isNullOrBlank()) return ""
+        val ascii = normalizePersianDigits(rawPrefix.trim())
+        val hasPlus = ascii.startsWith("+")
+        val digits = ascii.filter { it.isDigit() }
+        if (digits.isEmpty()) return ""
+        return when {
+            hasPlus && digits.startsWith("98") && digits.length >= 3 -> "0" + digits.substring(2)
+            digits.startsWith("0098") && digits.length >= 5 -> "0" + digits.substring(4)
+            hasPlus -> "00$digits"
+            digits.startsWith("00") -> digits
+            digits.startsWith("98") && digits.length >= 11 -> "0" + digits.substring(2)
+            else -> digits
+        }
+    }
+
+    /**
+     * Returns the longest matching normalized prefix from [prefixes] for [rawNumber], or null if none match.
+     * Supports Iranian prefixes (0942, ۰۹۴۲, +98942, 0098942, 942) and international prefixes (+44, 0044).
+     */
+    fun findBestPrefixMatch(rawNumber: String?, prefixes: List<String>): String? {
+        if (prefixes.isEmpty() || isPrivateOrUnknownNumber(rawNumber)) return null
+        val normalizedCaller = normalizeCallerForPrefixMatch(rawNumber)
+        if (normalizedCaller.isBlank()) return null
+
+        var bestMatch: String? = null
+        var bestEffectiveLen = -1
+
+        for (rawPrefix in prefixes) {
+            val normPrefix = normalizePrefixForMatch(rawPrefix)
+            if (normPrefix.length < 2) continue
+
+            val directMatch = normalizedCaller.startsWith(normPrefix)
+            val missingZeroMobileMatch = !directMatch &&
+                normPrefix.startsWith("9") &&
+                normPrefix.length in 3..9 &&
+                !normPrefix.startsWith("900") &&
+                !normPrefix.startsWith("909") &&
+                normalizedCaller.startsWith("0$normPrefix")
+
+            if (directMatch || missingZeroMobileMatch) {
+                val effective = if (directMatch) normPrefix else "0$normPrefix"
+                if (effective.length > bestEffectiveLen) {
+                    bestEffectiveLen = effective.length
+                    bestMatch = effective
+                }
+            }
+        }
+        return bestMatch
     }
 
     fun classifyCaller(context: Context, rawNumber: String?): CallerClassification {
@@ -1125,7 +1227,7 @@ class CallReceiver : BroadcastReceiver() {
         val repeatWindow = AppPrefs.getRepeatWindowMinutes(context)
         val isRepeatUrgent = RepeatCallerTracker.checkRepeatAndRecord(context, incomingNumber, repeatWindow)
 
-        // 3. Check VIP whitelist
+        // 3. Check VIP whitelist (specific number overrides prefix rules)
         if (ContactUtils.matchesNumberList(incomingNumber, AppPrefs.getVipNumbers(context))) {
             val vipLabel = if (isEn) "VIP Whitelist" else "فهرست VIP"
             CallLogStore.append(context, "CALL ALARM -> $shortCaller [VIP]")
@@ -1133,7 +1235,21 @@ class CallReceiver : BroadcastReceiver() {
             return
         }
 
-        // 4. Category rules
+        // 4. Prefix rules (longest match wins; ties default to blocked for quiet sleep)
+        val allowedPrefix = ContactUtils.findBestPrefixMatch(incomingNumber, AppPrefs.getAllowedPrefixes(context))
+        val blockedPrefix = ContactUtils.findBestPrefixMatch(incomingNumber, AppPrefs.getBlockedPrefixes(context))
+        if (blockedPrefix != null && (allowedPrefix == null || blockedPrefix.length >= allowedPrefix.length)) {
+            CallLogStore.append(context, "CALL MUTED -> $shortCaller [Prefix $blockedPrefix]")
+            return
+        }
+        if (allowedPrefix != null) {
+            val prefixLabel = if (isEn) "Allowed Prefix ($allowedPrefix)" else "پیش‌شماره مجاز ($allowedPrefix)"
+            CallLogStore.append(context, "CALL ALARM -> $shortCaller [Prefix $allowedPrefix]")
+            CallAlertService.triggerCallAlert(context, displayCaller, prefixLabel)
+            return
+        }
+
+        // 5. Category rules
         val categoryEnabled = AppPrefs.isCallCategoryEnabled(context, classification.category)
         if (categoryEnabled) {
             val catLabel = classification.category.label(context)
@@ -1142,7 +1258,7 @@ class CallReceiver : BroadcastReceiver() {
             return
         }
 
-        // 5. Emergency Repeat Caller Bypass
+        // 6. Emergency Repeat Caller Bypass
         if (AppPrefs.isRepeatBypassEnabled(context) && isRepeatUrgent) {
             val repeatLabel = if (isEn) {
                 "Repeated Urgent Call (\${repeatWindow}m)"
@@ -2139,6 +2255,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var layoutRepeatWindow: LinearLayout
     private lateinit var toggleRepeatWindow: MaterialButtonToggleGroup
     private lateinit var tvExceptionsSummary: TextView
+    private lateinit var tvPrefixSummary: TextView
 
     // Audio & Behavior
     private lateinit var tvSoundPath: TextView
@@ -2300,6 +2417,7 @@ class MainActivity : AppCompatActivity() {
         layoutRepeatWindow = findViewById(R.id.layoutRepeatWindow)
         toggleRepeatWindow = findViewById(R.id.toggleRepeatWindow)
         tvExceptionsSummary = findViewById(R.id.tvExceptionsSummary)
+        tvPrefixSummary = findViewById(R.id.tvPrefixSummary)
 
         tvSoundPath = findViewById(R.id.tvSoundPath)
         switchAutoVolume = findViewById(R.id.switchAutoVolume)
@@ -2617,6 +2735,14 @@ class MainActivity : AppCompatActivity() {
             showExceptionsChoiceDialog()
         }
 
+        findViewById<Button>(R.id.btnBlockedPrefixes).setOnClickListener {
+            showPrefixListEditorDialog(isAllowed = false)
+        }
+
+        findViewById<Button>(R.id.btnAllowedPrefixes).setOnClickListener {
+            showPrefixListEditorDialog(isAllowed = true)
+        }
+
         switchAutoVolume.setOnCheckedChangeListener { _, isChecked ->
             if (suppressControlSync) return@setOnCheckedChangeListener
             markProfileCustom()
@@ -2905,6 +3031,103 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun showPrefixListEditorDialog(isAllowed: Boolean) {
+        val current = if (isAllowed) AppPrefs.getAllowedPrefixes(this) else AppPrefs.getBlockedPrefixes(this)
+        val title = if (isAllowed) {
+            tr("پیش‌شماره‌های مجاز (همیشه آلارم)", "Allowed Prefixes (Always Alarm)")
+        } else {
+            tr("پیش‌شماره‌های غیرمجاز (همیشه بی‌صدا)", "Blocked Prefixes (Always Silent)")
+        }
+
+        if (current.isEmpty()) {
+            showAddPrefixDialog(isAllowed)
+            return
+        }
+
+        val displayItems = current.map { "✕  $it" }.toTypedArray()
+        val builder = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(displayItems) { _, idx ->
+                val updated = current.toMutableList().apply { removeAt(idx) }
+                if (isAllowed) AppPrefs.setAllowedPrefixes(this, updated) else AppPrefs.setBlockedPrefixes(this, updated)
+                updateStatusUi()
+                showPrefixListEditorDialog(isAllowed)
+            }
+            .setPositiveButton(tr("افزودن پیش‌شماره", "Add Prefix")) { _, _ ->
+                showAddPrefixDialog(isAllowed)
+            }
+            .setNegativeButton(tr("بستن", "Close"), null)
+
+        val has0942 = current.any { ContactUtils.normalizePrefixForMatch(it) == "0942" }
+        if (!isAllowed && !has0942) {
+            builder.setNeutralButton(tr("افزودن ۰۹۴۲", "Add 0942")) { _, _ ->
+                val updated = current.toMutableList().apply { add("0942") }
+                AppPrefs.setBlockedPrefixes(this, updated)
+                updateStatusUi()
+                showPrefixListEditorDialog(isAllowed = false)
+            }
+        }
+        builder.show()
+    }
+
+    private fun showAddPrefixDialog(isAllowed: Boolean) {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_PHONE
+            hint = tr("مثلاً 0942 یا 02188 یا +44 یا 9000", "e.g. 0942, 02188, +44, or 9000")
+        }
+        val title = if (isAllowed) {
+            tr("افزودن پیش‌شماره مجاز", "Add Allowed Prefix")
+        } else {
+            tr("افزودن پیش‌شماره غیرمجاز", "Add Blocked Prefix")
+        }
+        val msg = if (isAllowed) {
+            tr(
+                "تماس‌هایی که با این پیش‌شماره شروع می‌شوند همیشه آلارم می‌زنند (حتی اگر دسته تماس خاموش باشد).",
+                "Calls starting with this prefix will always alert (unless blocked by a more specific rule)."
+            )
+        } else {
+            tr(
+                "تماس‌هایی که با این پیش‌شماره شروع می‌شوند (مثل تبلیغاتی 0942) همیشه بی‌صدا می‌مانند و تماس تکراری هم آلارم نمی‌زند.",
+                "Calls starting with this prefix (e.g. ad prefix 0942) stay silent and bypass repeat caller alerts."
+            )
+        }
+
+        val builder = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(msg)
+            .setView(input)
+            .setPositiveButton(tr("ذخیره", "Save")) { _, _ ->
+                val raw = input.text.toString().trim()
+                val normalized = ContactUtils.normalizePrefixForMatch(raw)
+                if (normalized.length < 2) {
+                    Toast.makeText(
+                        this,
+                        tr("حداقل ۲ رقم وارد کنید", "Enter at least 2 digits"),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    val existing = if (isAllowed) AppPrefs.getAllowedPrefixes(this) else AppPrefs.getBlockedPrefixes(this)
+                    val alreadyExists = existing.any { ContactUtils.normalizePrefixForMatch(it) == normalized }
+                    if (!alreadyExists) {
+                        val updated = existing.toMutableList().apply { add(normalized) }
+                        if (isAllowed) AppPrefs.setAllowedPrefixes(this, updated) else AppPrefs.setBlockedPrefixes(this, updated)
+                    }
+                    updateStatusUi()
+                }
+            }
+            .setNegativeButton(tr("لغو", "Cancel"), null)
+
+        val currentBlocked = AppPrefs.getBlockedPrefixes(this)
+        if (!isAllowed && currentBlocked.none { ContactUtils.normalizePrefixForMatch(it) == "0942" }) {
+            builder.setNeutralButton(tr("افزودن ۰۹۴۲", "Add 0942")) { _, _ ->
+                val updated = currentBlocked.toMutableList().apply { add("0942") }
+                AppPrefs.setBlockedPrefixes(this, updated)
+                updateStatusUi()
+            }
+        }
+        builder.show()
+    }
+
     override fun onResume() {
         super.onResume()
         val enabled = AppPrefs.isEnabled(this)
@@ -3099,6 +3322,22 @@ class MainActivity : AppCompatActivity() {
         val vipCount = AppPrefs.getVipNumbers(this).size
         val mutedCount = AppPrefs.getMutedNumbers(this).size
         tvExceptionsSummary.text = getString(R.string.exceptions_summary, vipCount, mutedCount)
+
+        // Allowed / Blocked prefix counts
+        val allowedPrefixes = AppPrefs.getAllowedPrefixes(this)
+        val blockedPrefixes = AppPrefs.getBlockedPrefixes(this)
+        tvPrefixSummary.text = if (blockedPrefixes.isNotEmpty()) {
+            val preview = blockedPrefixes.take(3).joinToString("، ")
+            val suffix = if (blockedPrefixes.size > 3) "…" else ""
+            getString(
+                R.string.prefix_summary_with_preview,
+                allowedPrefixes.size,
+                blockedPrefixes.size,
+                preview + suffix
+            )
+        } else {
+            getString(R.string.prefix_summary, allowedPrefixes.size, blockedPrefixes.size)
+        }
 
         // Permissions
         val required = AppPrefs.getRequiredRuntimePermissions(this)
@@ -4322,6 +4561,66 @@ class MainActivity : AppCompatActivity() {
                         android:layout_marginTop="6dp"
                         android:text="@string/exceptions_btn"
                         android:textSize="12sp" />
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginVertical="10dp"
+                        android:background="@color/divider_color" />
+
+                    <!-- Feature 7: Allowed & Blocked Prefixes (e.g. 0942 ads) -->
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/prefix_rules_title"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/prefix_rules_sub"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:id="@+id/tvPrefixSummary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:textColor="@color/accent_teal"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnBlockedPrefixes"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:paddingHorizontal="6dp"
+                            android:text="@string/blocked_prefixes_btn"
+                            android:textSize="11sp" />
+
+                        <Button
+                            android:id="@+id/btnAllowedPrefixes"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:paddingHorizontal="6dp"
+                            android:text="@string/allowed_prefixes_btn"
+                            android:textSize="11sp" />
+                    </LinearLayout>
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -5211,6 +5510,12 @@ class MainActivity : AppCompatActivity() {
     <string name="repeat_10m">10 min</string>
     <string name="exceptions_btn">Manage VIP &amp; Muted Lists</string>
     <string name="exceptions_summary">VIP (always ring): %1$d · Muted (never alarm): %2$d</string>
+    <string name="prefix_rules_title">Allowed &amp; Blocked Prefixes</string>
+    <string name="prefix_rules_sub">Auto-silence ad prefixes like 0942 or allow specific prefixes</string>
+    <string name="prefix_summary">Allowed: %1$d · Blocked: %2$d</string>
+    <string name="prefix_summary_with_preview">Allowed: %1$d · Blocked: %2$d (%3$s)</string>
+    <string name="blocked_prefixes_btn">Blocked Prefixes</string>
+    <string name="allowed_prefixes_btn">Allowed Prefixes</string>
 
     <!-- Audio & Behavior Card -->
     <string name="audio_card_title">Sound, Volume &amp; Alert Behavior</string>
@@ -5340,6 +5645,12 @@ class MainActivity : AppCompatActivity() {
     <string name="repeat_10m">۱۰ دقیقه</string>
     <string name="exceptions_btn">مدیریت لیست VIP و مسدود</string>
     <string name="exceptions_summary">لیست VIP (همیشه آلارم): %1$d · لیست مسدود (همیشه بی‌صدا): %2$d</string>
+    <string name="prefix_rules_title">پیش‌شماره‌های مجاز و غیرمجاز</string>
+    <string name="prefix_rules_sub">مسدودسازی پیش‌شماره‌های تبلیغاتی مثل 0942 یا مجاز کردن پیش‌شماره‌های دلخواه</string>
+    <string name="prefix_summary">مجاز: %1$d · غیرمجاز: %2$d</string>
+    <string name="prefix_summary_with_preview">مجاز: %1$d · غیرمجاز: %2$d (%3$s)</string>
+    <string name="blocked_prefixes_btn">پیش‌شماره‌های مسدود</string>
+    <string name="allowed_prefixes_btn">پیش‌شماره‌های مجاز</string>
 
     <!-- Audio & Behavior Card -->
     <string name="audio_card_title">صدا، ولوم و رفتار هشدار</string>
@@ -5538,9 +5849,10 @@ jobs:
 - **انتخاب سیم‌کارت:** قابلیت تعیین پایش برای **هر دو سیم‌کارت**، **فقط سیم‌کارت ۱** یا **فقط سیم‌کارت ۲**.
 - **شرط فعال‌سازی هشدار:** انتخاب بین «فقط در حالت DND گوشی»، «فقط Priority و Alarms (به‌جز سکوت کامل Total Silence)» یا «همیشه فعال در حالت خواب».
 
-### ۳. تماس تکراری اضطراری + قوانین تماس + لیست VIP و مسدود
+### ۳. تماس تکراری اضطراری + پیش‌شماره‌های مجاز/غیرمجاز + لیست VIP و مسدود
+- **فهرست پیش‌شماره‌های مجاز و غیرمجاز (Prefix Rules):** تعریف دلخواه پیش‌شماره‌هایی که همیشه آلارم بزنند یا همیشه بی‌صدا بمانند (پشتیبانی از اعداد فارسی و انگلیسی، پیش‌شماره‌های ایران مثل \`0942\` و \`02188\` و پیش‌شماره‌های بین‌المللی مثل \`+44\`). پیش‌شماره موبایل‌های تبلیغاتی ایران (**\`0942\`**) به‌صورت پیش‌فرض در لیست غیرمجاز قرار دارد تا حتی در صورت فعال بودن تماس‌های ناشناس یا تماس تکراری، مزاحم خواب نشود و هر زمان قابل حذف یا ویرایش است. *(در صورت هم‌پوشانی، پیش‌شماره طولانی‌تر/دقیق‌تر برنده است.)*
 - **عبور اضطراری تماس تکراری (Repeat Caller Bypass):** اگر شماره‌ای که در حالت عادی سایلنت است ظرف **۳، ۵ یا ۱۰ دقیقه** دو بار پشت‌سرهم زنگ بزند، آلارم اضطراری فعال می‌شود تا تماس‌های واقعی اضطراری از دست نروند.
-- **فهرست VIP (همیشه آلارم بزند):** افزودن شماره‌ها یا پیش‌شماره‌های خاص (مثلاً اعضای خانواده) که حتی در صورت سایلنت بودن همه تماس‌ها، همیشه آلارم بزنند.
+- **فهرست VIP (همیشه آلارم بزند):** افزودن شماره‌ها یا پیش‌شماره‌های خاص (مثلاً اعضای خانواده) که حتی در صورت سایلنت بودن همه تماس‌ها یا مسدود بودن پیش‌شماره، همیشه آلارم بزنند.
 - **فهرست مسدود خواب (همیشه ساکت بماند):** افزودن شماره‌های مزاحم که حتی در صورت فعال بودن تماس تکراری یا سایر قوانین، در زمان خواب آلارم نزنند.
 - **گروه‌های مجاز تماس:** روشن/خاموش کردن جداگانه برای:
   - **شماره‌های Private / مخفی**
@@ -5603,7 +5915,8 @@ gradle assembleDebug
 
 - **Quick Profiles, Sleep Timer & Nightly Schedule:** Switch between **Night Sleep**, **Power Nap** (auto 1h sleep timer), **Meeting**, or **Custom** presets with one tap, start countdown timers (\`30m / 1h / 2h\`), or configure automatic nightly start/end times per weekday.
 - **Emergency Repeat Caller Bypass:** Automatically trigger an urgent alarm if a silent caller calls twice within a configurable \`3\`, \`5\`, or \`10\` minute window.
-- **VIP Whitelist & Sleep Blocklist:** Always ring for VIP numbers/prefixes, or silence unwanted blocklist numbers during sleep (blocklist overrides repeat bypass).
+- **Allowed & Blocked Prefixes (0942 default):** Define custom allowed or blocked number prefixes (supports Persian/English digits, Iranian formats like \`0942\`/\`+98942\`/\`02188\`, and international \`+\`/\`00\` prefixes). \`0942\` advertising mobiles are blocked by default and can be removed or edited anytime; longest matching prefix wins.
+- **VIP Whitelist & Sleep Blocklist:** Always ring for VIP numbers/prefixes (overrides prefix blocklists), or silence unwanted blocklist numbers during sleep (blocklist overrides repeat bypass).
 - **Dark Mode & Bilingual UI (FA / EN):** Switch between Auto/Dark/Light themes and Persian/English instantly from the header bar.
 - **Ascending Fade-in Alarm & Volume Automation:** Gently ramp alarm volume over 12 seconds, auto-lower system ringtone while sleeping (\`sleep %\` ↔ \`awake %\`), pick system ringtones or MP3 files, wake the lock screen, and dismiss alarms with **Power** or **Volume** keys.
 - **Granular SIM & Caller Rules + Settings-Driven Permissions:** Filter **SIM 1 / SIM 2 / Both**, toggle **Private/Hidden**, **Unknown Mobile**, **Unknown Landline**, **Service/International**, **Starred Contacts**, and **Saved Contacts**; runtime permissions (\`READ_PHONE_STATE\`, \`READ_CALL_LOG\`, \`READ_CONTACTS\`) are requested strictly based on enabled rules.
@@ -5616,8 +5929,8 @@ gradle assembleDebug
       path: `app/src/main/java/${pkgPath}/CallReceiver.kt`,
       name: 'CallReceiver.kt',
       language: 'kotlin',
-      apiTag: 'Telephony + VIP/Muted + Repeat Bypass',
-      summaryFa: 'پایش تماس ورودی، بررسی لیست مسدود/VIP، دسته‌بندی مخاطب و عبور اضطراری تماس تکراری.',
+      apiTag: 'Telephony + VIP/Muted + Prefix Rules + Repeat Bypass',
+      summaryFa: 'پایش تماس ورودی، بررسی VIP/مسدود، فیلتر پیش‌شماره‌های مجاز و غیرمجاز (0942)، دسته‌بندی مخاطب و تماس تکراری.',
       content: callReceiverKt,
     },
     {
@@ -5626,7 +5939,7 @@ gradle assembleDebug
       name: 'AppPrefs.kt',
       language: 'kotlin',
       apiTag: 'SharedPreferences · Dynamic Permissions',
-      summaryFa: 'ذخیره تمام تنظیمات (پروفایل، تایمر، زمان‌بندی، تماس تکراری، VIP/مسدود، زبان و تم) و محاسبه پویای پرمیشن‌ها.',
+      summaryFa: 'ذخیره تمام تنظیمات (پروفایل، تایمر، زمان‌بندی، پیش‌شماره‌های مجاز/غیرمجاز، VIP/مسدود، زبان و تم) و محاسبه پویای پرمیشن‌ها.',
       content: appPrefsKt,
     },
     {
@@ -5679,8 +5992,8 @@ gradle assembleDebug
       path: `app/src/main/java/${pkgPath}/ContactUtils.kt`,
       name: 'ContactUtils.kt',
       language: 'kotlin',
-      apiTag: 'ContactsContract + Number Matching',
-      summaryFa: 'تفکیک تماس مخاطب، ستاره‌دار، موبایل/ثابت/خدماتی/مخفی و تطبیق شماره‌های VIP و مسدود.',
+      apiTag: 'ContactsContract + Prefix Matching',
+      summaryFa: 'تفکیک تماس مخاطب، ستاره‌دار، موبایل/ثابت/خدماتی/مخفی، تطبیق VIP/مسدود و فیلتر پیش‌شماره‌ها (مثل 0942 و بین‌الملل).',
       content: contactUtilsKt,
     },
     {
@@ -5752,7 +6065,7 @@ gradle assembleDebug
       name: 'MainActivity.kt',
       language: 'kotlin',
       apiTag: 'Material 3 · Full Controls · Runtime Permissions',
-      summaryFa: 'کنترل پروفایل‌ها، تایمر و زمان‌بندی، تماس تکراری، VIP/مسدود، زبان و تم، صدا و دسترسی‌های پویا.',
+      summaryFa: 'کنترل پروفایل‌ها، تایمر و زمان‌بندی، پیش‌شماره‌های مجاز/غیرمجاز (0942)، تماس تکراری، VIP/مسدود، زبان و تم.',
       content: mainActivityKt,
     },
     {
@@ -5761,7 +6074,7 @@ gradle assembleDebug
       name: 'AndroidManifest.xml',
       language: 'xml',
       apiTag: 'Permissions · Receivers · Services',
-      summaryFa: 'ثبت دسترسی‌های استاندارد تماس، زمان‌بندی (بدون دسترسی پیامک و بدون مجوز حساس Play Protect).',
+      summaryFa: 'ثبت دسترسی‌های استاندارد تماس و زمان‌بندی (بدون دسترسی پیامک و بدون اینترنت).',
       content: manifestXml,
     },
     {
@@ -5770,7 +6083,7 @@ gradle assembleDebug
       name: 'activity_main.xml',
       language: 'xml',
       apiTag: 'UI Layout',
-      summaryFa: 'لایه Material 3 با پشتیبانی کامل از تم تیره/روشن و دوزبانه RTL/LTR.',
+      summaryFa: 'لایه Material 3 با پشتیبانی کامل از تم تیره/روشن، دوزبانه RTL/LTR و مدیریت پیش‌شماره‌ها.',
       content: activityMainXml,
     },
     {

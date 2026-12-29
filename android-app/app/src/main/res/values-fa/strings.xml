@@ -76,6 +76,12 @@
     <string name="repeat_10m">۱۰ دقیقه</string>
     <string name="exceptions_btn">مدیریت لیست VIP و مسدود</string>
     <string name="exceptions_summary">لیست VIP (همیشه آلارم): %1$d · لیست مسدود (همیشه بی‌صدا): %2$d</string>
+    <string name="prefix_rules_title">پیش‌شماره‌های مجاز و غیرمجاز</string>
+    <string name="prefix_rules_sub">مسدودسازی پیش‌شماره‌های تبلیغاتی مثل 0942 یا مجاز کردن پیش‌شماره‌های دلخواه</string>
+    <string name="prefix_summary">مجاز: %1$d · غیرمجاز: %2$d</string>
+    <string name="prefix_summary_with_preview">مجاز: %1$d · غیرمجاز: %2$d (%3$s)</string>
+    <string name="blocked_prefixes_btn">پیش‌شماره‌های مسدود</string>
+    <string name="allowed_prefixes_btn">پیش‌شماره‌های مجاز</string>
 
     <!-- Audio & Behavior Card -->
     <string name="audio_card_title">صدا، ولوم و رفتار هشدار</string>

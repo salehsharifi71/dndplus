@@ -58,6 +58,12 @@ object AppPrefs {
     const val KEY_VIP_NUMBERS = "vip_numbers"
     const val KEY_MUTED_NUMBERS = "muted_numbers"
 
+    // Feature 7: Allowed & blocked prefixes (e.g. 0942 advertising mobiles)
+    const val KEY_ALLOWED_PREFIXES = "allowed_prefixes"
+    const val KEY_BLOCKED_PREFIXES = "blocked_prefixes"
+    const val KEY_PREFIX_DEFAULTS_SEEDED = "prefix_defaults_seeded"
+    val DEFAULT_BLOCKED_PREFIXES = listOf("0942")
+
     // Enumerations
     const val SIM_ALL = "all"
     const val SIM_1_ONLY = "sim1"
@@ -279,6 +285,34 @@ object AppPrefs {
 
     fun setMutedNumbers(context: Context, list: List<String>) {
         prefs(context).edit().putString(KEY_MUTED_NUMBERS, list.distinct().joinToString("\n")).apply()
+    }
+
+    fun getAllowedPrefixes(context: Context): List<String> =
+        readNumberList(prefs(context).getString(KEY_ALLOWED_PREFIXES, ""))
+
+    fun setAllowedPrefixes(context: Context, list: List<String>) {
+        prefs(context).edit().putString(KEY_ALLOWED_PREFIXES, list.distinct().joinToString("\n")).apply()
+    }
+
+    fun getBlockedPrefixes(context: Context): List<String> {
+        val p = prefs(context)
+        if (!p.getBoolean(KEY_PREFIX_DEFAULTS_SEEDED, false)) {
+            val existing = readNumberList(p.getString(KEY_BLOCKED_PREFIXES, ""))
+            val seeded = if (existing.isEmpty()) DEFAULT_BLOCKED_PREFIXES else existing
+            p.edit()
+                .putString(KEY_BLOCKED_PREFIXES, seeded.joinToString("\n"))
+                .putBoolean(KEY_PREFIX_DEFAULTS_SEEDED, true)
+                .apply()
+            return seeded
+        }
+        return readNumberList(p.getString(KEY_BLOCKED_PREFIXES, ""))
+    }
+
+    fun setBlockedPrefixes(context: Context, list: List<String>) {
+        prefs(context).edit()
+            .putString(KEY_BLOCKED_PREFIXES, list.distinct().joinToString("\n"))
+            .putBoolean(KEY_PREFIX_DEFAULTS_SEEDED, true)
+            .apply()
     }
 
     private fun readNumberList(raw: String?): List<String> =

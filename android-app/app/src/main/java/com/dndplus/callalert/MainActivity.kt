@@ -75,6 +75,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var layoutRepeatWindow: LinearLayout
     private lateinit var toggleRepeatWindow: MaterialButtonToggleGroup
     private lateinit var tvExceptionsSummary: TextView
+    private lateinit var tvPrefixSummary: TextView
 
     // Audio & Behavior
     private lateinit var tvSoundPath: TextView
@@ -236,6 +237,7 @@ class MainActivity : AppCompatActivity() {
         layoutRepeatWindow = findViewById(R.id.layoutRepeatWindow)
         toggleRepeatWindow = findViewById(R.id.toggleRepeatWindow)
         tvExceptionsSummary = findViewById(R.id.tvExceptionsSummary)
+        tvPrefixSummary = findViewById(R.id.tvPrefixSummary)
 
         tvSoundPath = findViewById(R.id.tvSoundPath)
         switchAutoVolume = findViewById(R.id.switchAutoVolume)
@@ -553,6 +555,14 @@ class MainActivity : AppCompatActivity() {
             showExceptionsChoiceDialog()
         }
 
+        findViewById<Button>(R.id.btnBlockedPrefixes).setOnClickListener {
+            showPrefixListEditorDialog(isAllowed = false)
+        }
+
+        findViewById<Button>(R.id.btnAllowedPrefixes).setOnClickListener {
+            showPrefixListEditorDialog(isAllowed = true)
+        }
+
         switchAutoVolume.setOnCheckedChangeListener { _, isChecked ->
             if (suppressControlSync) return@setOnCheckedChangeListener
             markProfileCustom()
@@ -841,6 +851,103 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun showPrefixListEditorDialog(isAllowed: Boolean) {
+        val current = if (isAllowed) AppPrefs.getAllowedPrefixes(this) else AppPrefs.getBlockedPrefixes(this)
+        val title = if (isAllowed) {
+            tr("پیش‌شماره‌های مجاز (همیشه آلارم)", "Allowed Prefixes (Always Alarm)")
+        } else {
+            tr("پیش‌شماره‌های غیرمجاز (همیشه بی‌صدا)", "Blocked Prefixes (Always Silent)")
+        }
+
+        if (current.isEmpty()) {
+            showAddPrefixDialog(isAllowed)
+            return
+        }
+
+        val displayItems = current.map { "✕  $it" }.toTypedArray()
+        val builder = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(displayItems) { _, idx ->
+                val updated = current.toMutableList().apply { removeAt(idx) }
+                if (isAllowed) AppPrefs.setAllowedPrefixes(this, updated) else AppPrefs.setBlockedPrefixes(this, updated)
+                updateStatusUi()
+                showPrefixListEditorDialog(isAllowed)
+            }
+            .setPositiveButton(tr("افزودن پیش‌شماره", "Add Prefix")) { _, _ ->
+                showAddPrefixDialog(isAllowed)
+            }
+            .setNegativeButton(tr("بستن", "Close"), null)
+
+        val has0942 = current.any { ContactUtils.normalizePrefixForMatch(it) == "0942" }
+        if (!isAllowed && !has0942) {
+            builder.setNeutralButton(tr("افزودن ۰۹۴۲", "Add 0942")) { _, _ ->
+                val updated = current.toMutableList().apply { add("0942") }
+                AppPrefs.setBlockedPrefixes(this, updated)
+                updateStatusUi()
+                showPrefixListEditorDialog(isAllowed = false)
+            }
+        }
+        builder.show()
+    }
+
+    private fun showAddPrefixDialog(isAllowed: Boolean) {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_PHONE
+            hint = tr("مثلاً 0942 یا 02188 یا +44 یا 9000", "e.g. 0942, 02188, +44, or 9000")
+        }
+        val title = if (isAllowed) {
+            tr("افزودن پیش‌شماره مجاز", "Add Allowed Prefix")
+        } else {
+            tr("افزودن پیش‌شماره غیرمجاز", "Add Blocked Prefix")
+        }
+        val msg = if (isAllowed) {
+            tr(
+                "تماس‌هایی که با این پیش‌شماره شروع می‌شوند همیشه آلارم می‌زنند (حتی اگر دسته تماس خاموش باشد).",
+                "Calls starting with this prefix will always alert (unless blocked by a more specific rule)."
+            )
+        } else {
+            tr(
+                "تماس‌هایی که با این پیش‌شماره شروع می‌شوند (مثل تبلیغاتی 0942) همیشه بی‌صدا می‌مانند و تماس تکراری هم آلارم نمی‌زند.",
+                "Calls starting with this prefix (e.g. ad prefix 0942) stay silent and bypass repeat caller alerts."
+            )
+        }
+
+        val builder = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(msg)
+            .setView(input)
+            .setPositiveButton(tr("ذخیره", "Save")) { _, _ ->
+                val raw = input.text.toString().trim()
+                val normalized = ContactUtils.normalizePrefixForMatch(raw)
+                if (normalized.length < 2) {
+                    Toast.makeText(
+                        this,
+                        tr("حداقل ۲ رقم وارد کنید", "Enter at least 2 digits"),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    val existing = if (isAllowed) AppPrefs.getAllowedPrefixes(this) else AppPrefs.getBlockedPrefixes(this)
+                    val alreadyExists = existing.any { ContactUtils.normalizePrefixForMatch(it) == normalized }
+                    if (!alreadyExists) {
+                        val updated = existing.toMutableList().apply { add(normalized) }
+                        if (isAllowed) AppPrefs.setAllowedPrefixes(this, updated) else AppPrefs.setBlockedPrefixes(this, updated)
+                    }
+                    updateStatusUi()
+                }
+            }
+            .setNegativeButton(tr("لغو", "Cancel"), null)
+
+        val currentBlocked = AppPrefs.getBlockedPrefixes(this)
+        if (!isAllowed && currentBlocked.none { ContactUtils.normalizePrefixForMatch(it) == "0942" }) {
+            builder.setNeutralButton(tr("افزودن ۰۹۴۲", "Add 0942")) { _, _ ->
+                val updated = currentBlocked.toMutableList().apply { add("0942") }
+                AppPrefs.setBlockedPrefixes(this, updated)
+                updateStatusUi()
+            }
+        }
+        builder.show()
+    }
+
     override fun onResume() {
         super.onResume()
         val enabled = AppPrefs.isEnabled(this)
@@ -1035,6 +1142,22 @@ class MainActivity : AppCompatActivity() {
         val vipCount = AppPrefs.getVipNumbers(this).size
         val mutedCount = AppPrefs.getMutedNumbers(this).size
         tvExceptionsSummary.text = getString(R.string.exceptions_summary, vipCount, mutedCount)
+
+        // Allowed / Blocked prefix counts
+        val allowedPrefixes = AppPrefs.getAllowedPrefixes(this)
+        val blockedPrefixes = AppPrefs.getBlockedPrefixes(this)
+        tvPrefixSummary.text = if (blockedPrefixes.isNotEmpty()) {
+            val preview = blockedPrefixes.take(3).joinToString("، ")
+            val suffix = if (blockedPrefixes.size > 3) "…" else ""
+            getString(
+                R.string.prefix_summary_with_preview,
+                allowedPrefixes.size,
+                blockedPrefixes.size,
+                preview + suffix
+            )
+        } else {
+            getString(R.string.prefix_summary, allowedPrefixes.size, blockedPrefixes.size)
+        }
 
         // Permissions
         val required = AppPrefs.getRequiredRuntimePermissions(this)

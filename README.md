@@ -33,9 +33,10 @@
 - **انتخاب سیم‌کارت:** قابلیت تعیین پایش برای **هر دو سیم‌کارت**، **فقط سیم‌کارت ۱** یا **فقط سیم‌کارت ۲**.
 - **شرط فعال‌سازی هشدار:** انتخاب بین «فقط در حالت DND گوشی»، «فقط Priority و Alarms (به‌جز سکوت کامل Total Silence)» یا «همیشه فعال در حالت خواب».
 
-### ۳. تماس تکراری اضطراری + قوانین تماس + لیست VIP و مسدود
+### ۳. تماس تکراری اضطراری + پیش‌شماره‌های مجاز/غیرمجاز + لیست VIP و مسدود
+- **فهرست پیش‌شماره‌های مجاز و غیرمجاز (Prefix Rules):** تعریف دلخواه پیش‌شماره‌هایی که همیشه آلارم بزنند یا همیشه بی‌صدا بمانند (پشتیبانی از اعداد فارسی و انگلیسی، پیش‌شماره‌های ایران مثل `0942` و `02188` و پیش‌شماره‌های بین‌المللی مثل `+44`). پیش‌شماره موبایل‌های تبلیغاتی ایران (**`0942`**) به‌صورت پیش‌فرض در لیست غیرمجاز قرار دارد تا حتی در صورت فعال بودن تماس‌های ناشناس یا تماس تکراری، مزاحم خواب نشود و هر زمان قابل حذف یا ویرایش است. *(در صورت هم‌پوشانی، پیش‌شماره طولانی‌تر/دقیق‌تر برنده است.)*
 - **عبور اضطراری تماس تکراری (Repeat Caller Bypass):** اگر شماره‌ای که در حالت عادی سایلنت است ظرف **۳، ۵ یا ۱۰ دقیقه** دو بار پشت‌سرهم زنگ بزند، آلارم اضطراری فعال می‌شود تا تماس‌های واقعی اضطراری از دست نروند.
-- **فهرست VIP (همیشه آلارم بزند):** افزودن شماره‌ها یا پیش‌شماره‌های خاص (مثلاً اعضای خانواده) که حتی در صورت سایلنت بودن همه تماس‌ها، همیشه آلارم بزنند.
+- **فهرست VIP (همیشه آلارم بزند):** افزودن شماره‌ها یا پیش‌شماره‌های خاص (مثلاً اعضای خانواده) که حتی در صورت سایلنت بودن همه تماس‌ها یا مسدود بودن پیش‌شماره، همیشه آلارم بزنند.
 - **فهرست مسدود خواب (همیشه ساکت بماند):** افزودن شماره‌های مزاحم که حتی در صورت فعال بودن تماس تکراری یا سایر قوانین، در زمان خواب آلارم نزنند.
 - **گروه‌های مجاز تماس:** روشن/خاموش کردن جداگانه برای:
   - **شماره‌های Private / مخفی**
@@ -98,7 +99,8 @@ gradle assembleDebug
 
 - **Quick Profiles, Sleep Timer & Nightly Schedule:** Switch between **Night Sleep**, **Power Nap** (auto 1h sleep timer), **Meeting**, or **Custom** presets with one tap, start countdown timers (`30m / 1h / 2h`), or configure automatic nightly start/end times per weekday.
 - **Emergency Repeat Caller Bypass:** Automatically trigger an urgent alarm if a silent caller calls twice within a configurable `3`, `5`, or `10` minute window.
-- **VIP Whitelist & Sleep Blocklist:** Always ring for VIP numbers/prefixes, or silence unwanted blocklist numbers during sleep (blocklist overrides repeat bypass).
+- **Allowed & Blocked Prefixes (0942 default):** Define custom allowed or blocked number prefixes (supports Persian/English digits, Iranian formats like `0942`/`+98942`/`02188`, and international `+`/`00` prefixes). `0942` advertising mobiles are blocked by default and can be removed or edited anytime; longest matching prefix wins.
+- **VIP Whitelist & Sleep Blocklist:** Always ring for VIP numbers/prefixes (overrides prefix blocklists), or silence unwanted blocklist numbers during sleep (blocklist overrides repeat bypass).
 - **Dark Mode & Bilingual UI (FA / EN):** Switch between Auto/Dark/Light themes and Persian/English instantly from the header bar.
 - **Ascending Fade-in Alarm & Volume Automation:** Gently ramp alarm volume over 12 seconds, auto-lower system ringtone while sleeping (`sleep %` ↔ `awake %`), pick system ringtones or MP3 files, wake the lock screen, and dismiss alarms with **Power** or **Volume** keys.
 - **Granular SIM & Caller Rules + Settings-Driven Permissions:** Filter **SIM 1 / SIM 2 / Both**, toggle **Private/Hidden**, **Unknown Mobile**, **Unknown Landline**, **Service/International**, **Starred Contacts**, and **Saved Contacts**; runtime permissions (`READ_PHONE_STATE`, `READ_CALL_LOG`, `READ_CONTACTS`) are requested strictly based on enabled rules.

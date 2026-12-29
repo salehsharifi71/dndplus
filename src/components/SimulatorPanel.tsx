@@ -8,7 +8,7 @@ interface SimulatorPanelProps {
 }
 
 type DndMode = 'ALL' | 'PRIORITY' | 'ALARMS' | 'NONE';
-type CallerPreset = 'saved' | 'starred' | 'non_contact_mobile' | 'non_contact_landline' | 'private' | 'duplicate_pair';
+type CallerPreset = 'saved' | 'starred' | 'non_contact_mobile' | 'ad_0942' | 'non_contact_landline' | 'private' | 'duplicate_pair';
 type SimSlot = 0 | 1;
 
 interface TraceStep {
@@ -25,6 +25,8 @@ export function SimulatorPanel({ config }: SimulatorPanelProps) {
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [allowStarred, setAllowStarred] = useState<boolean>(false);
   const [allowLandline, setAllowLandline] = useState<boolean>(true);
+  const [blockedPrefixesText, setBlockedPrefixesText] = useState<string>('0942');
+  const [allowedPrefixesText, setAllowedPrefixesText] = useState<string>('');
 
   const [isScreenOn, setIsScreenOn] = useState<boolean>(false);
   const [isAlarmPlaying, setIsAlarmPlaying] = useState<boolean>(false);
@@ -139,6 +141,78 @@ export function SimulatorPanel({ config }: SimulatorPanelProps) {
       };
     }
 
+    const normalizePrefix = (raw: string) => {
+      const ascii = raw
+        .trim()
+        .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - '۰'.charCodeAt(0)))
+        .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - '٠'.charCodeAt(0)));
+      const hasPlus = ascii.startsWith('+');
+      const digits = ascii.replace(/\D/g, '');
+      if (!digits) return '';
+      if (hasPlus && digits.startsWith('98') && digits.length >= 3) return '0' + digits.slice(2);
+      if (digits.startsWith('0098') && digits.length >= 5) return '0' + digits.slice(4);
+      if (hasPlus) return '00' + digits;
+      if (digits.startsWith('00')) return digits;
+      if (digits.startsWith('98') && digits.length >= 11) return '0' + digits.slice(2);
+      return digits;
+    };
+
+    const findBestPrefix = (num: string | null, rawList: string): string | null => {
+      if (!num) return null;
+      const caller = normalizePrefix(num);
+      if (!caller) return null;
+      const items = rawList.split(/[,\n،]+/).map((s) => s.trim()).filter(Boolean);
+      let best: string | null = null;
+      for (const item of items) {
+        const p = normalizePrefix(item);
+        if (p.length < 2) continue;
+        const direct = caller.startsWith(p);
+        const mobileNoZero = !direct && p.startsWith('9') && p.length >= 3 && p.length <= 9 && !p.startsWith('900') && !p.startsWith('909') && caller.startsWith('0' + p);
+        if (direct || mobileNoZero) {
+          const eff = direct ? p : '0' + p;
+          if (!best || eff.length > best.length) best = eff;
+        }
+      }
+      return best;
+    };
+
+    const allowedMatch = findBestPrefix(rawNumber, allowedPrefixesText);
+    const blockedMatch = findBestPrefix(rawNumber, blockedPrefixesText);
+
+    if (blockedMatch && (!allowedMatch || blockedMatch.length >= allowedMatch.length)) {
+      steps.push({
+        step: '۵. بررسی پیش‌شماره‌های مجاز / غیرمجاز',
+        api: 'ContactUtils.findBestPrefixMatch',
+        detail: `شماره با پیش‌شماره غیرمجاز «${blockedMatch}» تطبیق داشت و حتی در صورت فعال بودن دسته تماس یا تماس تکراری بی‌صدا ماند.`,
+        passed: false,
+      });
+      return {
+        triggered: false,
+        steps,
+        logMsg: `CALL MUTED -> ${rawNumber} [Prefix ${blockedMatch}]`,
+      };
+    }
+
+    if (allowedMatch) {
+      steps.push({
+        step: '۵. بررسی پیش‌شماره‌های مجاز / غیرمجاز',
+        api: 'ContactUtils.findBestPrefixMatch',
+        detail: `شماره با پیش‌شماره مجاز «${allowedMatch}» تطبیق داشت و هشدار فعال می‌شود.`,
+        passed: true,
+      });
+      steps.push({
+        step: '۶. اجرای آلارم و بیدارسازی',
+        api: 'MediaPlayer · PowerManager',
+        detail: `پخش ${config.soundResourceName} با USAGE_ALARM و حداکثر مدت ${config.wakeDurationSeconds} ثانیه.`,
+        passed: true,
+      });
+      return {
+        triggered: true,
+        steps,
+        logMsg: `اجرای آلارم (${rawNumber} · پیش‌شماره مجاز ${allowedMatch})`,
+      };
+    }
+
     const isPrivate = rawNumber === null || rawNumber.trim() === '';
     const isLandline = rawNumber === '02188776655';
 
@@ -217,9 +291,11 @@ export function SimulatorPanel({ config }: SimulatorPanelProps) {
           ? '09123456789'
           : callerPreset === 'starred'
             ? '09121112233'
-            : callerPreset === 'non_contact_landline'
-              ? '02188776655'
-              : '09358142210';
+            : callerPreset === 'ad_0942'
+              ? '+989421234567'
+              : callerPreset === 'non_contact_landline'
+                ? '02188776655'
+                : '09358142210';
 
     const contactStatus: 'none' | 'saved' | 'starred' =
       callerPreset === 'saved'
@@ -239,9 +315,11 @@ export function SimulatorPanel({ config }: SimulatorPanelProps) {
           ? 'علی رضایی (مخاطب عادی)'
           : callerPreset === 'starred'
             ? 'خانواده (مخاطب برگزیده)'
-            : callerPreset === 'non_contact_landline'
-              ? '02188776655 (تلفن ثابت ناشناس)'
-              : '09358142210 (موبایل ناشناس)'
+            : callerPreset === 'ad_0942'
+              ? '+989421234567 (تبلیغاتی 0942)'
+              : callerPreset === 'non_contact_landline'
+                ? '02188776655 (تلفن ثابت ناشناس)'
+                : '09358142210 (موبایل ناشناس)'
     );
 
     if (result.triggered) {
@@ -340,6 +418,11 @@ export function SimulatorPanel({ config }: SimulatorPanelProps) {
                 desc: '09358142210 — در ContactsContract یافت نمی‌شود',
               },
               {
+                id: 'ad_0942',
+                title: 'موبایل تبلیغاتی (0942)',
+                desc: '+989421234567 — بررسی پیش‌شماره غیرمجاز پیش‌فرض',
+              },
+              {
                 id: 'non_contact_landline',
                 title: 'تلفن ثابت ناشناس',
                 desc: '02188776655 — شماره شهری ذخیره‌نشده',
@@ -397,6 +480,38 @@ export function SimulatorPanel({ config }: SimulatorPanelProps) {
           >
             آلارم مخاطب برگزیده: {allowStarred ? 'روشن' : 'خاموش'}
           </button>
+        </div>
+
+        {/* Allowed / Blocked Prefixes */}
+        <div className="grid grid-cols-2 gap-2 text-xs">
+          <div>
+            <label htmlFor="blockedPrefixes" className="block font-semibold text-slate-700 mb-1">
+              پیش‌شماره‌های غیرمجاز
+            </label>
+            <input
+              id="blockedPrefixes"
+              type="text"
+              dir="ltr"
+              value={blockedPrefixesText}
+              onChange={(e) => setBlockedPrefixesText(e.target.value)}
+              placeholder="0942, 02191"
+              className="w-full px-2.5 py-1.5 font-mono text-xs border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600"
+            />
+          </div>
+          <div>
+            <label htmlFor="allowedPrefixes" className="block font-semibold text-slate-700 mb-1">
+              پیش‌شماره‌های مجاز
+            </label>
+            <input
+              id="allowedPrefixes"
+              type="text"
+              dir="ltr"
+              value={allowedPrefixesText}
+              onChange={(e) => setAllowedPrefixesText(e.target.value)}
+              placeholder="02188, 0912"
+              className="w-full px-2.5 py-1.5 font-mono text-xs border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600"
+            />
+          </div>
         </div>
 
         {/* SIM Slot */}
